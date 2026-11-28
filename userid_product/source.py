@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 import gzip
-import hashlib
 import json
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from compact_behavior.extract import instant, iso, LimitExceeded
 from compact_behavior.json_value import unique_object
 from compact_behavior.source import ElasticWindow as LegacyElasticWindow
 from contracts.userid import CONTRACT_VERSION
+from contracts.userid.validate import document_key
 from .identity import BoundaryError, locations, nanoseconds, scope
 
 PROFILE = "p24-core-userid-v1"
@@ -192,11 +192,10 @@ def normalize(row, source_scope, seen_at_ns):
     # Preserve raw identity locations, but avoid a second retained message copy.
     for data in meta.values():
         data.pop("message", None)
-    document = json.dumps(["userid-document-1", source_scope, *origin],
-                          ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return dict(record_type="SourceRecord", contract_version=CONTRACT_VERSION,
                 source_scope=source_scope, source_profile=PROFILE,
-                document_key=hashlib.sha256(document.encode("utf-8")).hexdigest(),
+                origin={"_index": origin[0], "_id": origin[1]},
+                document_key=document_key(source_scope, *origin),
                 event_time_ns=at, seen_at_ns=seen_at_ns, metadata=meta, message=message)
 
 

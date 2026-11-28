@@ -8,11 +8,10 @@ from copy import deepcopy
 import re
 
 from contracts.userid import CONTRACT_VERSION, IDENTITY_POLICY_VERSION
-from contracts.userid.validate import key
+from contracts.userid.validate import ContractViolation, canonical_request_id, key
 
 MAX_INT64 = 2**63 - 1
 SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
-GUID = re.compile(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})")
 
 
 class BoundaryError(ValueError):
@@ -47,9 +46,10 @@ def request_id(metadata):
     for field, value in locations(metadata, "RequestID"):
         if field.startswith("fields.") and isinstance(value, list) and len(value) == 1:
             value = value[0]
-        if not isinstance(value, str) or not GUID.fullmatch(value):
-            raise BoundaryError("REQUEST_ID_INVALID")
-        values.add(value.replace("-", "").lower())
+        try:
+            values.add(canonical_request_id(value))
+        except ContractViolation:
+            raise BoundaryError("REQUEST_ID_INVALID") from None
     if not values:
         raise BoundaryError("REQUEST_ID_MISSING")
     if len(values) != 1:
@@ -146,7 +146,19 @@ def merge(left, right, source_scope):
     return result
 
 
+def bound_evidence(identity, request_key):
+    """Bind bounded witnesses on the wire; the private checkpoint already owns the request."""
+    projected = deepcopy(identity)
+    for witness in projected["evidence"] + projected["kind_evidence"]:
+        previous = witness.get("request_key")
+        if previous is not None and previous != request_key:
+            raise BoundaryError("REQUEST_STATE_IDENTITY_MISMATCH")
+        witness["request_key"] = request_key
+    return projected
+
+
 def project(source_scope, rid, identity):
+    request_key = key("userid-request-1", scope(source_scope), rid)
     return dict(record_type="RequestIdentity", contract_version=CONTRACT_VERSION,
-                source_scope=scope(source_scope), request_id=rid,
-                request_key=key("userid-request-1", source_scope, rid), identity=deepcopy(identity))
+                source_scope=source_scope, request_id=rid, request_key=request_key,
+                identity=bound_evidence(identity, request_key))

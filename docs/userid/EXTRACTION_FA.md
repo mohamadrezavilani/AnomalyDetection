@@ -1,6 +1,8 @@
 # پیاده‌سازی و تحویل WP01
 
-مرجع مشترک ۱٫۴؛ بستهٔ WP01؛ مبنای توسعه ce8ba5c5988c2710a52e452f19d463a6ab5da84d، شاخهٔ codex/userid-wp01. اجازهٔ مالک شامل پیاده‌سازی، آزمون و ادغام main است. این فایل راهنمای جاری استخراج و اتصال به WP02 است؛ رسید PR/CI وضعیت ادغام را مشخص می‌کند.
+تحویل اولیه با مرجع مشترک ۱٫۴؛ بستهٔ WP01؛ مبنای توسعه ce8ba5c5988c2710a52e452f19d463a6ab5da84d، شاخهٔ codex/userid-wp01. اجازهٔ مالک شامل پیاده‌سازی، آزمون و ادغام main است. این فایل راهنمای جاری استخراج و اتصال به WP02 است؛ رسید PR/CI وضعیت ادغام را مشخص می‌کند.
+
+رابط جاری برای WP02 طبق [CR-002](COORDINATION_FA.md#cr-002) نسخهٔ ۲ است. زیر، آمار و digest رسید تاریخی PR 93 با عنوان همان تحویل حفظ شده‌اند. شواهد نسخهٔ جاری در [مرجع مشترک](MASTER_PLAN_FA.md) قرار دارند.
 
 ## نتیجه و مرز تحویل
 
@@ -68,7 +70,7 @@ for request_id, incoming in batch.states.items():
 | state_hash(state) | تغییر شواهد نرمال‌شده؛ مستقل از ساعت اجرای مجدد و seen_at provenance |
 | behavior_hash(behavior) | امضای مؤثر مصرف تحلیل؛ مستقل از revision/known_at و تغییر صرف نمونهٔ provenance |
 
-state.version برابر userid-request-state-1 و extractor_version برابر userid-extraction-1 است. checkpoint یک شیء خصوصی Python با facts منتخب است و DTO عمومی وب نیست. facts میراث parser، timestamp صحیح Python دارد؛ اگر WP02 آن را JSON ذخیره کند باید صحیح دقیق حفظ شود، فقط در Python/ذخیرهٔ عددی دقیق خوانده شود و از parser عددی JavaScript نگذرد. DTOهای عمومی Behavior/observations زمان رشته‌ای دارند. state دریافتی از نسخهٔ ناشناخته، upgrade ضمنی نمی‌شود.
+state.version برابر userid-request-state-2 و extractor_version برابر userid-extraction-2 است. شاهدهای DTO کلید همان درخواست را دارند. checkpoint یک شیء خصوصی Python با facts منتخب است و DTO عمومی وب نیست. facts میراث parser، timestamp صحیح Python دارد؛ اگر WP02 آن را JSON ذخیره کند باید صحیح دقیق حفظ شود، فقط در Python/ذخیرهٔ عددی دقیق خوانده شود و از parser عددی JavaScript نگذرد. DTOهای عمومی Behavior/observations زمان رشته‌ای دارند. state دریافتی از نسخهٔ ناشناخته، upgrade ضمنی نمی‌شود.
 
 یک RequestID در چند پنجره همان behavior_key است. دیررسی می‌تواند MISSING را VALID یا VALID را CONFLICT کند؛ WP02 علاوه بر revision، سهم actor قدیمی و dirty پنجره/مرجع وابسته را اصلاح می‌کند. replay با ساعت جدید به‌تنهایی known_at یا امضای رفتار تازه نمی‌سازد. تغییر صرف provenance می‌تواند نیازمند نگهداری state باشد، بدون اجرای دوبارهٔ همهٔ روش‌های AD. feedback قبلی به revision اصلی‌اش متصل می‌ماند.
 
@@ -106,7 +108,7 @@ python -B -m userid_product.replay capture1.json.gz capture2.json.gz --scope pis
 
 این بودجهٔ بزرگ‌تر برای نگهداری تجمعی چند فایل در ابزار آفلاین است؛ پیشنهاد افزایش RAM سرور یا تنظیم ظرفیت تولید نیست. در محصول نهایی state پایدار بین پنجره‌ها در WP02 است. فایل گزارش فقط آمار/نسخه/hash دارد؛ captureها و شناسه‌ها commit نمی‌شوند.
 
-آزمون‌ها شامل ۳۴ conformance قرارداد و ۳۹ آزمون استخراج/منبع/بازپخش جدید، به‌علاوهٔ ۹۶ رگرسیون Compact هستند. CI همین مجموعه را روی Ubuntu و Windows اجرا می‌کند؛ رسید نهایی workflow نتیجهٔ واقعی هر دو را نشان می‌دهد. manifestهای قدیمی باید همان ۸۸ فایل و SHA256 محصول 527978ec05cabc4ce3aaff20ae97f81d72c0bc5e6edf2f78467d418fbac3f6b0 را تأیید کنند.
+آزمون‌های تحویل اولیهٔ PR 93 شامل ۳۴ conformance قرارداد و ۳۹ آزمون استخراج/منبع/بازپخش جدید، به‌علاوهٔ ۹۶ رگرسیون Compact هستند. CI همین مجموعه را روی Ubuntu و Windows اجرا می‌کند؛ رسید نهایی workflow نتیجهٔ واقعی هر دو را نشان می‌دهد. manifestهای قدیمی باید همان ۸۸ فایل و SHA256 محصول 527978ec05cabc4ce3aaff20ae97f81d72c0bc5e6edf2f78467d418fbac3f6b0 را تأیید کنند.
 
 ## بازپخش نمونهٔ واقعی و حدود نتیجه
 

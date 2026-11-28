@@ -216,7 +216,8 @@ def materialize(state, *, revision=1):
               else "EXPIRED" if "PRIOR_FRAGMENTS_EXPIRED" in quality
               else "COMPLETE" if body and len(roots) == 1 and roots[0]["at_ns"] is not None else "PENDING")
     complete = status == "COMPLETE"
-    ident = deepcopy(state["identity"])
+    ident = identity.bound_evidence(state["identity"],
+                                    key("userid-request-1", state["source_scope"], state["request_id"]))
     if ident["status"] != "VALID":
         quality.add("IDENTITY_" + ident["status"])
     if ident["kind"] == "UNDETERMINED":

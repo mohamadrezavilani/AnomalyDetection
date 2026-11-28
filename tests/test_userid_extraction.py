@@ -147,6 +147,44 @@ class BehaviorTests(unittest.TestCase):
             self.assertEqual(b["result"]["financial_state"], "OUT_OF_SCOPE")
             self.assertNotIn("session_id", b)
 
+    def test_reviewed_inquiry_targets_count_requests_across_mixed_terminal_results(self):
+        def collect(identifiers):
+            actors, requests, subjects = set(), set(), set()
+            outcomes = (" (G00000 | successful)", " (GD2068 | NoNewBill)", "")
+            for n, target in enumerate(identifiers):
+                root = "POST https://example.test/api HTTP/1.1" + outcomes[n % len(outcomes)]
+                argument = json.dumps({"Parameters": {"Identifier": target}})
+                state = extracted(hit("42", rid=f"{n + 1:032x}", message=root + "\nInput:" + argument))
+                b = materialize(state)
+                validate_record(b)
+                self.assertTrue(b["features"]["input"]["eligibility"]["targets"])
+                subjects.add(b["features"]["input"]["data"]["inquiry_subjects_v1"]["WaterBillID"])
+                actors.add(b["identity"]["actor_key"])
+                requests.add(b["behavior_key"])
+            return len(actors), len(requests), len(subjects)
+
+        self.assertEqual(collect([f"B{n}" for n in range(10)]), (1, 10, 10))
+        self.assertEqual(collect(["B0"] * 10), (1, 10, 1))
+        no_subject = materialize(extracted(hit(), hit(doc="input", message="Input:{}")))
+        self.assertEqual(no_subject["features"]["input"]["data"]["inquiry_subjects_v1"], {})
+        validate_record(no_subject)
+
+    def test_bound_witness_does_not_duplicate_owner_in_private_state(self):
+        state = extracted(hit())
+        self.assertNotIn("request_key", state["identity"]["evidence"][0])
+        projected = identity.project(SCOPE, RID, state["identity"])
+        b = materialize(state)
+        self.assertEqual(b["identity"]["evidence"][0]["request_key"], projected["request_key"])
+        self.assertNotIn("request_key", state["identity"]["evidence"][0])
+        bad = deepcopy(projected["identity"])
+        bad["evidence"][0]["request_key"] = "f" * 64
+        with self.assertRaises(identity.BoundaryError):
+            identity.bound_evidence(bad, projected["request_key"])
+        extractor = Extractor()
+        extractor.add(record(hit(rid="0"*32)))
+        self.assertEqual(extractor.quarantine, {"REQUEST_ID_INVALID": 1})
+        self.assertEqual(extractor.states, {})
+
     def test_late_identity_revises_same_behavior_and_enables_retraction(self):
         old = fragment(record(hit(ABSENT)))
         late = fragment(record(hit("12", doc="late", message="Input:{}"), seen=str(int(SEEN)+1)))

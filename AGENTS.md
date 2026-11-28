@@ -1,10 +1,11 @@
 # Current owner assignment 2026-11-28
 
-WP00 architecture was integrated in PR 91. The owner's next instruction assigns
-**WP01 source, metadata UserID identity and extraction** to this conversation.
+WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
+The WP00 contract review includes compatibility with the real WP01 producer.
+Assignment of subsequent packages remains with the owner.
 Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
 then the assigned work package. The UserID rebuild contracts live in
-`contracts/userid/v1/`; schema, semantic validator and examples are one contract.
+`contracts/userid/v2/`; schema, semantic validator and examples are one contract.
 
 - WP01 may implement `userid_product/source.py`, `identity.py`, `extraction.py`,
   offline replay, their tests and documentation, and coordinate CR-001 with WP00.
