@@ -1,6 +1,6 @@
-# قرارداد داده و یکپارچه‌سازی UserID نسخهٔ ۲
+# قرارداد داده و یکپارچه‌سازی UserID نسخهٔ ۲٫۱
 
-قرارداد جاری p24-userid-2، سیاست هویت userid-identity-2 و نسخهٔ ویژگی userid-features-2 است. شاخهٔ v2 شامل observations و attempt تحویل WP01 است. WP01، parser و producer مستقل این مرزها را پیاده‌سازی کرده؛ Detector، migration و نصب متعلق به بسته‌های بعدند.
+قرارداد جاری p24-userid-2.1، سیاست هویت userid-identity-2 و نسخهٔ ویژگی userid-features-2 است. شاخهٔ v2 خانوادهٔ اصلی قرارداد است؛ CR-003، document_digest گواهی منبع را اضافه می‌کند. WP01 تولیدکننده و WP02 ذخیره/migration مستقل را پیاده‌سازی کرده‌اند؛ Detector و نصب متعلق به بسته‌های بعدند.
 
 [Schema](../../contracts/userid/v2/schema.json) و [مثال‌های مصنوعی](../../contracts/userid/v2/examples.json) در contracts/userid/v2 ریشهٔ مخزن هستند. اعتبارسنج مرجع در contracts/userid/validate.py فقط ابزار conformance آفلاین است؛ خودبه‌خود به runtime وصل نمی‌شود.
 
@@ -61,6 +61,8 @@ SourceRecord شامل origin._index و origin._id است. مصرف‌کننده 
 SourceRecord مرز دادهٔ دریافت‌شده است و به معنی معتبر بودن UserID داخل metadata نیست. انواع بعدی باید از هویت نرمال‌شده استفاده کنند. SourceWindow با complete=true قرارداد publication است؛ دریافت ناقص خروجی publishable نمی‌سازد. source_finality در نمونهٔ فعلی NOT_ESTABLISHED است.
 
 ## eligibility و نتیجه
+
+SourceWindow.document_digest به manifest خصوصی document_key/content_hash همان batch متصل است. hash، محتوای SourceRecord نرمال‌شده را بدون seen_at پوشش می‌دهد؛ این گواهی raw-log archive نیست. پنجرهٔ کامل بدون manifest متناظر، ورودی publish نیست. origin و request_key شاهد نسخهٔ ۲ حفظ‌اند و معنای هویت/کلید تغییر نکرده است. در افق mutable، حذف/تغییر منشأ قبلی خطاست؛ پنجرهٔ بسته فقط با digest قبلی replay می‌شود و دادهٔ متفاوت آن late-discard است. جزئیات retention و fence در [رابط ذخیره](STORAGE_FA.md) است.
 
 actor_eligible به هویت VALID و زمان‌دار، عملیات COMPLETE از نوع business/user_management و شاهد هویت حداکثر در زمان عملیات نیاز دارد. account_eligible افزون بر آن kind=ACCOUNT می‌خواهد. وجود هویت UNDETERMINED می‌تواند تحلیل فعالیت همان شناسه را مجاز کند، ولی ادعای حساب واردشده را مجاز نمی‌کند.
 

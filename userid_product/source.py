@@ -10,7 +10,7 @@ import gzip
 import json
 from pathlib import Path
 
-from compact_behavior.extract import instant, iso, LimitExceeded
+from compact_behavior.extract import instant, iso, digest, LimitExceeded
 from compact_behavior.json_value import unique_object
 from compact_behavior.source import ElasticWindow as LegacyElasticWindow
 from contracts.userid import CONTRACT_VERSION
@@ -206,7 +206,8 @@ def records(reader, source_scope, seen_at_ns, *, max_documents=1_000_000):
     extraction.extract_window for an atomic complete extraction boundary.
     """
     reader._userid_window = None
-    seen = set()
+    reader._userid_documents = None
+    seen = {}
     minimum = maximum = None
     for row in reader.records():
         record = normalize(row, source_scope, seen_at_ns)
@@ -215,7 +216,8 @@ def records(reader, source_scope, seen_at_ns, *, max_documents=1_000_000):
             raise BoundaryError("SOURCE_DUPLICATE_DOCUMENT")
         if len(seen) >= max_documents:
             raise LimitExceeded("source_documents_limit")
-        seen.add(document)
+        # Protocol/processing clocks (_score, sort, seen_at) are not source data.
+        seen[document] = digest({k: v for k, v in record.items() if k != "seen_at_ns"})
         if record["event_time_ns"] is None:
             raise BoundaryError("SOURCE_WINDOW_UNDATED_DOCUMENT")
         at = int(record["event_time_ns"])
@@ -230,6 +232,7 @@ def records(reader, source_scope, seen_at_ns, *, max_documents=1_000_000):
         raise BoundaryError("SOURCE_DOCUMENT_OUTSIDE_WINDOW")
     if reader.metadata.get("complete") is not True or reader.metadata.get("count") != len(seen):
         raise BoundaryError("SOURCE_WINDOW_INCOMPLETE")
+    reader._userid_documents = seen
     reader._userid_window = _completed_window(reader, source_scope)
 
 
@@ -245,7 +248,8 @@ def _completed_window(reader, source_scope):
                 window_start_ns=str(instant(reader.metadata["window_start"])),
                 window_end_ns=str(instant(reader.metadata["window_end"])),
                 source_records=reader.count, complete=True, completeness_basis=basis,
-                source_finality="NOT_ESTABLISHED")
+                source_finality="NOT_ESTABLISHED",
+                document_digest=digest(sorted(reader._userid_documents.items())))
 
 
 def window(reader, source_scope):

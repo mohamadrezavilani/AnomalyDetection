@@ -8,7 +8,8 @@ activation is introduced by these development packages.
 Start with the [current roadmap](Pishkhan24_Project_Roadmap.md) and the
 [shared master plan](docs/userid/MASTER_PLAN_FA.md). WP00 architecture was merged
 first; WP01 now supplies an independent offline source/identity/extraction path.
-WP02-WP06 remain separate work packages.
+WP02 now supplies guarded independent PostgreSQL storage. WP03-WP06 remain
+separate work packages; importing storage starts no service or connection.
 
 | Read | Purpose |
 |---|---|
@@ -16,6 +17,7 @@ WP02-WP06 remain separate work packages.
 | [Data contracts](docs/userid/DATA_CONTRACT_FA.md) | UserID meaning, precision, versioning and integration DTOs |
 | [Coordination](docs/userid/COORDINATION_FA.md) | Ownership, decisions, integration order and handoff |
 | [WP01 implementation and handoff](docs/userid/EXTRACTION_FA.md) | Source completeness, identity, replay, budgets and WP02 interface |
+| [WP02 storage and handoff](docs/userid/STORAGE_FA.md) | Migration, publication/recovery, revisions, retention and the WP03 interface |
 | [JSON schema](contracts/userid/v2/schema.json) | Normalized boundary structure |
 | [Synthetic examples](contracts/userid/v2/examples.json) | Shared fixtures without private captures |
 | [Legacy Compact runbook](compact_product/README_FA.md) | Existing installation and its historical behavior |
@@ -29,12 +31,14 @@ Contract conformance checks:
 
 ```text
 python -m pip install -r requirements-userid.txt
-python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction
+python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts
 python -B -m contracts.userid.validate
 ```
 
 The validator performs no network or database initialization. WP01 provides pure
 source adapters and an explicit offline replay command; it starts no collector.
-Database, detector, UI and production runtime implementations belong to later WPs.
+Native PostgreSQL storage tests require an explicit isolated p24_userid_test_*
+database; missing configuration is an error, not a successful skip. See the WP02
+handoff. Detector, UI and production runtime implementations belong to later WPs.
 The existing Compact manifest is checked separately with
 `python -B -m compact_product version`.

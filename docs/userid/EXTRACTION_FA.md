@@ -2,7 +2,7 @@
 
 تحویل اولیه با مرجع مشترک ۱٫۴؛ بستهٔ WP01؛ مبنای توسعه ce8ba5c5988c2710a52e452f19d463a6ab5da84d، شاخهٔ codex/userid-wp01. اجازهٔ مالک شامل پیاده‌سازی، آزمون و ادغام main است. این فایل راهنمای جاری استخراج و اتصال به WP02 است؛ رسید PR/CI وضعیت ادغام را مشخص می‌کند.
 
-رابط جاری برای WP02 طبق [CR-002](COORDINATION_FA.md#cr-002) نسخهٔ ۲ است. زیر، آمار و digest رسید تاریخی PR 93 با عنوان همان تحویل حفظ شده‌اند. شواهد نسخهٔ جاری در [مرجع مشترک](MASTER_PLAN_FA.md) قرار دارند.
+رابط جاری طبق CR-002 نسخهٔ ۲ و با manifest گواهی‌شدهٔ CR-003، قرارداد p24-userid-2.1 است. زیر، آمار و digest رسید تاریخی PR 93 با عنوان همان تحویل حفظ شده‌اند. شواهد نسخهٔ جاری در [مرجع مشترک](MASTER_PLAN_FA.md) قرار دارند.
 
 ## نتیجه و مرز تحویل
 
@@ -43,23 +43,20 @@ records خروجی provisional می‌دهد؛ مصرف‌کننده باید د
 
 ```python
 from userid_product.source import WindowFile
-from userid_product.extraction import (
-    extract_window, merge, materialize, state_hash, behavior_hash,
-)
+from userid_product.extraction import extract_window
+from userid_product.storage import Database, Repository
 
-certificate, batch = extract_window(
-    WindowFile(private_path), source_scope, seen_at_ns,
+# DB و source قبلاً به‌صورت صریح توسط نصب مستقل آماده شده‌اند.
+db = Database(connection, expected_database=database_name, instance_id=instance_id)
+repository = Repository(db)
+certificate, batch = extract_window(WindowFile(private_path), source_scope, seen_at_ns)
+status = repository.source_status(source_scope)
+receipt = repository.publish(
+    certificate, batch, expected_publication_epoch=status["publication_epoch"],
 )
-# پس از موفقیت کامل منبع؛ بارگذاری و commit با repository بستهٔ WP02:
-for request_id, incoming in batch.states.items():
-    previous = repository.load_request_state(source_scope, request_id)
-    updated = merge(previous, incoming)
-    behavior = materialize(updated, revision=repository.next_revision(...))
-    # حفظ state/hash، اصلاح Behavior، dirty/retraction و certificate/cursor
-    # باید در تراکنش fenced متعلق به WP02 انجام شود.
 ```
 
-این قطعه، قرارداد اتصال است؛ repository و next_revision هنوز پیاده‌سازی نشده‌اند و علامت ... ورودی placeholder است. اجرای مستقیم آن دستور نصب یا فرمان سرور نیست.
+این رابط اکنون در WP02 پیاده‌سازی شده است. Writer شمارهٔ revision را بیرون تراکنش حدس نمی‌زند؛ repository، merge/شماره‌گذاری/history/dirty/cursor را با هم commit می‌کند. [راهنمای ذخیره و اتصال WP03](STORAGE_FA.md) مبناست.
 
 | رابط | تضمین و مسئولیت مصرف‌کننده |
 |---|---|
@@ -74,7 +71,7 @@ state.version برابر userid-request-state-2 و extractor_version برابر 
 
 یک RequestID در چند پنجره همان behavior_key است. دیررسی می‌تواند MISSING را VALID یا VALID را CONFLICT کند؛ WP02 علاوه بر revision، سهم actor قدیمی و dirty پنجره/مرجع وابسته را اصلاح می‌کند. replay با ساعت جدید به‌تنهایی known_at یا امضای رفتار تازه نمی‌سازد. تغییر صرف provenance می‌تواند نیازمند نگهداری state باشد، بدون اجرای دوبارهٔ همهٔ روش‌های AD. feedback قبلی به revision اصلی‌اش متصل می‌ماند.
 
-pending deadline، expiry، watermark، retention و retry محدود ذخیره با WP02/WP05 هستند؛ این extractor حلقهٔ recheck یا جست‌وجوی نامحدود RequestID ندارد. publication/cursor/dirty، fence، crash و recovery هنوز پیاده‌سازی/آزمون بومی نشده‌اند.
+pending deadline، expiry، watermark، retention و retry محدود ذخیره با WP02/WP05 هستند؛ این extractor حلقهٔ recheck یا جست‌وجوی نامحدود RequestID ندارد. این موارد هنگام تحویل تاریخی WP01 پیاده‌سازی نشده بودند؛ WP02 اکنون publication/cursor/dirty، fence و recovery بومی را طبق STORAGE_FA فراهم می‌کند.
 
 ## محتوا، زمینه و عملیات ردشده
 

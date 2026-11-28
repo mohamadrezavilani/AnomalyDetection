@@ -2,19 +2,23 @@
 
 WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
 The WP00 contract review includes compatibility with the real WP01 producer.
-Assignment of subsequent packages remains with the owner.
+The owner's next request assigns **WP02 independent PostgreSQL storage** to this
+conversation, including native tests and merge. The integrated WP00 review in
+c68f306 is the current baseline; preserve its identity and feature policy v2.
 Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
 then the assigned work package. The UserID rebuild contracts live in
 `contracts/userid/v2/`; schema, semantic validator and examples are one contract.
 
-- WP01 may implement `userid_product/source.py`, `identity.py`, `extraction.py`,
-  offline replay, their tests and documentation, and coordinate CR-001 with WP00.
+- WP02 may implement `userid_product/storage`, initial migrations, an explicit
+  database CLI, native qualification and their tests/documentation. Coordinate
+  the certified document manifest through CR-003 (contract p24-userid-2.1).
   Test and merge the reviewed result to main under the owner's authorization.
-- WP02-WP06 are not automatically assigned. Do not implement storage, detectors,
-  UI, production collectors or deployment implicitly.
-- Preserve the current Compact runtime bytes and its manifests in WP01.
+- WP03-WP06 are not automatically assigned. Do not implement detectors, UI,
+  production collectors or deployment implicitly.
+- Preserve the current Compact runtime bytes and its manifests in WP02.
   The current version must remain available for presentation. Do not start or
-  stop collectors, change production DBs, create a new DB, or deploy this phase.
+  stop collectors, change production DBs or deploy this phase. Disposable local
+  p24_userid_test_* databases are authorized for native WP02 verification.
 - New identity is metadata UserID, namespaced by source scope. Never put it in
   the legacy session_id field or manufacture an account from masked Session/IP.
 - Missing identity, invalid/conflicting identity, and unknown guest/account kind

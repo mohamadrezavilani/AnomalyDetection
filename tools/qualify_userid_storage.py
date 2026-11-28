@@ -1,0 +1,165 @@
+"""Run WP02 against a newly initialized, disposable local PostgreSQL cluster.
+
+Linux development tool. Never uses an existing cluster, production configuration
+or an existing database. Reports aggregates only; capture paths remain private.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+
+def fingerprint(config):
+    import psycopg
+    result = hashlib.sha256()
+    tables = ("instance","schema_migrations","sources","windows","window_history","source_documents",
+              "request_fragments","requests","behaviors","behavior_history","behavior_changes","late_evidence",
+              "late_windows","analysis_windows","analysis_history","analysis_dependencies","findings","finding_history","feedback")
+    with psycopg.connect(**config,autocommit=True) as conn:
+        for table in tables:
+            result.update(table.encode())
+            with conn.cursor().copy(f"COPY (SELECT row_to_json(t)::text FROM userid.{table} t ORDER BY row_to_json(t)::text) TO STDOUT") as stream:
+                for block in stream:
+                    result.update(block)
+    return result.hexdigest()
+
+
+def captures(config, paths):
+    from collections import Counter
+    from userid_product.source import WindowFile
+    from userid_product.extraction import extract_window, behavior_hash
+    from userid_product.storage import Database,Repository
+    db = Database(config,expected_database=config["dbname"],instance_id="wp02-native-test")
+    repository = Repository(db)
+    scope = "pishkhan24:production:core"
+    windows = []
+    for path in paths:
+        started = time.perf_counter()
+        certificate,extracted = extract_window(WindowFile(path),scope,str(time.time_ns()))
+        if not windows:
+            repository.create_source(scope,certificate["window_start_ns"])
+        extracted_seconds = time.perf_counter()-started
+        started = time.perf_counter()
+        receipt = repository.publish(certificate,extracted,
+            expected_publication_epoch=repository.source_status(scope)["publication_epoch"])
+        windows.append(dict(start_ns=certificate["window_start_ns"],source_records=certificate["source_records"],
+                            extraction_seconds=round(extracted_seconds,3),publication_seconds=round(time.perf_counter()-started,3),
+                            receipt=receipt))
+        print(json.dumps(dict(stage="CAPTURE_PUBLISHED",windows=len(windows),source_records=certificate["source_records"])),flush=True)
+    before = repository.source_status(scope)
+    certificate,extracted = extract_window(WindowFile(paths[0]),scope,str(time.time_ns()))
+    replay = repository.publish(certificate,extracted,expected_publication_epoch=before["publication_epoch"])
+    if replay["status"]!="REPLAY_UNCHANGED" or before!=repository.source_status(scope):
+        raise RuntimeError("REAL_CAPTURE_REPLAY_NOT_IDEMPOTENT")
+    identities = Counter()
+    states = Counter()
+    signatures = []
+    for row in db.conn.execute("SELECT body FROM userid.behaviors WHERE source_scope=%s ORDER BY body->>'request_id'",(scope,)):
+        body = row["body"]
+        identities[body["identity"]["status"]] += 1
+        states[body["state"]] += 1
+        signatures.append(behavior_hash(body))
+    from compact_behavior.extract import digest
+    count = lambda table: db.conn.execute(f"SELECT count(*) AS n FROM userid.{table} WHERE source_scope=%s",(scope,)).fetchone()["n"]
+    result = dict(windows=windows,source_records=sum(w["source_records"] for w in windows),
+        logical_requests=count("requests"),document_manifests=count("source_documents"),
+        identity_status=dict(identities),behavior_state=dict(states),normalized_behavior_digest=digest(signatures),
+        replay_status=replay["status"],state_after_replay_unchanged=True)
+    db.close()
+    return result
+
+
+def main(argv=None):
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pg-bin",type=Path,required=True)
+    parser.add_argument("--pg-share",type=Path,required=True)
+    parser.add_argument("--pg-library-path",type=Path)
+    parser.add_argument("--report",type=Path,required=True)
+    parser.add_argument("--capture",type=Path,action="append",default=[])
+    args = parser.parse_args(argv)
+    if os.name!="posix":
+        parser.error("local cluster harness requires Linux; use explicit test DSN on other platforms")
+    cluster = Path(tempfile.mkdtemp(prefix="p24-userid-test-pg-"))
+    env = dict(os.environ)
+    if args.pg_library_path:
+        env["LD_LIBRARY_PATH"] = str(args.pg_library_path)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port = sock.getsockname()[1]
+    config = dict(host="127.0.0.1",port=port,user="p24_userid_test_owner",dbname="p24_userid_test_wp02")
+    server = None
+    log = (cluster/"server.log").open("w")
+    def start():
+        process = subprocess.Popen([str(args.pg_bin/"postgres"),"-D",str(cluster/"data"),
+            "-c","unix_socket_directories=","-c","listen_addresses=127.0.0.1","-c",f"port={port}"],
+            env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+        deadline = time.monotonic()+30
+        while time.monotonic()<deadline:
+            try:
+                with psycopg.connect(**dict(config,dbname="postgres"),connect_timeout=1) as connection:
+                    connection.execute("SELECT 1")
+                return process
+            except psycopg.OperationalError:
+                if process.poll() is not None:
+                    raise RuntimeError("ISOLATED_POSTGRESQL_START_FAILED") from None
+                time.sleep(.1)
+        raise RuntimeError("ISOLATED_POSTGRESQL_START_TIMEOUT")
+    try:
+        subprocess.run([str(args.pg_bin/"initdb"),"-D",str(cluster/"data"),"-L",str(args.pg_share),
+            "--no-locale","--encoding=UTF8","--auth-local=trust","--auth-host=trust","-U",config["user"]],
+            env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
+        server = start()
+        with psycopg.connect(**dict(config,dbname="postgres"),autocommit=True) as connection:
+            connection.execute("CREATE DATABASE p24_userid_test_wp02")
+            pg_version = connection.execute("SHOW server_version").fetchone()[0]
+        test_env = dict(env,P24_USERID_TEST_DSN=make_conninfo(**config))
+        test_log = args.report.with_suffix(".tests.log")
+        with test_log.open("w",encoding="utf-8") as output:
+            tests = subprocess.run([sys.executable,"-B","-m","unittest","-v","tests.test_userid_storage_pg"],
+                cwd=ROOT,env=test_env,stdout=output,stderr=subprocess.STDOUT)
+        if tests.returncode:
+            print(json.dumps(dict(status="NATIVE_TESTS_FAILED",test_log=str(test_log))),flush=True)
+            return tests.returncode
+        report = dict(status="NATIVE_VERIFIED",postgresql_version=pg_version,native_test_log=str(test_log))
+        if args.capture:
+            report["real_capture_replay"] = captures(config,args.capture)
+        before = fingerprint(config)
+        os.killpg(server.pid,signal.SIGKILL)
+        server.wait(timeout=10)
+        server = start()
+        after = fingerprint(config)
+        report.update(crash_restart_fingerprint_match=before==after,durable_data_fingerprint=after)
+        if before!=after:
+            raise RuntimeError("CRASH_RECOVERY_DATA_MISMATCH")
+        args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        print(json.dumps(dict(status=report["status"],crash_restart_fingerprint_match=True,report=str(args.report))),flush=True)
+        return 0
+    finally:
+        if server is not None and server.poll() is None:
+            os.killpg(server.pid,signal.SIGTERM)
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid,signal.SIGKILL)
+                server.wait(timeout=10)
+        log.close()
+        shutil.rmtree(cluster)
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
