@@ -107,7 +107,7 @@ def _findings(repository, work, findings):
     if len(witnesses)>repository.limits.extraction.requests:
         raise StorageError("WITNESS_COUNT_BUDGET")
     if witnesses:
-        rows = repository.conn.execute("""SELECT b.behavior_key,r.revision,b.occurred_at_ns,b.actor_key,
+        rows = repository.conn.execute("""SELECT b.behavior_key,r.revision,r.logical_window_ns,b.occurred_at_ns,b.actor_key,
             b.body#>>'{identity,status}' AS identity_status,b.body#>>'{identity,identity_as_of_ns}' AS identity_as_of_ns,
             b.body#>>'{features,actor_eligible}' AS actor_eligible,b.body#>>'{observations,attempt,kind}' AS attempt_kind FROM userid.behaviors b
             JOIN userid.requests r USING(source_scope,behavior_key) WHERE b.source_scope=%s AND b.behavior_key=ANY(%s)""",
@@ -115,14 +115,19 @@ def _findings(repository, work, findings):
         current = {r["behavior_key"]:r for r in rows}
         for key,revision in witnesses:
             row = current.get(key)
-            if row is None or row["revision"] != revision or row["occurred_at_ns"] is None or row["occurred_at_ns"]>=int(work.end_ns):
+            if row is None or row["revision"] != revision:
+                raise StorageError("WITNESS_NOT_CURRENT_CAUSAL_EVIDENCE")
+            evidence_time = row["occurred_at_ns"] if row["occurred_at_ns"] is not None else row["logical_window_ns"]
+            if evidence_time>=int(work.end_ns):
                 raise StorageError("WITNESS_NOT_CURRENT_CAUSAL_EVIDENCE")
         for finding in findings:
+            if finding["status"] in ("NORMAL","ANOMALY") and any(current[w["behavior_key"]]["occurred_at_ns"] is None for w in finding["witnesses"]):
+                raise StorageError("DECISION_WITNESS_OPERATION_UNAVAILABLE")
             if finding["entity_type"]!="ACTOR" or finding["status"] not in ("NORMAL","ANOMALY"):
                 continue
             for witness in finding["witnesses"]:
                 row = current[witness["behavior_key"]]
-                if row["actor_key"]!=finding["actor_key"] or row["identity_status"]!="VALID" or row["identity_as_of_ns"] is None or int(row["identity_as_of_ns"])>row["occurred_at_ns"]:
+                if row["actor_key"]!=finding["actor_key"] or row["identity_status"]!="VALID" or row["identity_as_of_ns"] is None or row["occurred_at_ns"] is None or int(row["identity_as_of_ns"])>row["occurred_at_ns"]:
                     raise StorageError("WITNESS_ACTOR_ATTRIBUTION_INVALID")
                 expected_attempt = {"access_denied_attempts":"ACCESS_DENIED","rate_limit_rejections":"RATE_LIMIT"}.get(finding["method"])
                 if expected_attempt:

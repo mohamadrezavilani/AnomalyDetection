@@ -437,6 +437,14 @@ class PostgreSQLStorage(unittest.TestCase):
         self.assertEqual(math.copysign(1.,work.references[0]["summary"]["signed"]),-1.)
         self.repo.commit_analysis(work,{},[])
 
+    def test_pending_behavior_can_explain_insufficient_data_without_fabricating_completion(self):
+        self.publish([hit(path="DBPath.Helper",message="helper")])
+        work = self.snapshot()
+        self.assertIsNone(work.behaviors[0]["occurred_at_ns"])
+        self.repo.commit_analysis(work,{"pending":1},[finding(work)])
+        row = self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s",(self.scope,)).fetchone()
+        self.assertEqual(row["body"]["status"],"INSUFFICIENT_DATA")
+
 
 if __name__=="__main__":
     unittest.main()

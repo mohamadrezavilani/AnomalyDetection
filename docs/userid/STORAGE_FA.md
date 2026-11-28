@@ -16,7 +16,7 @@ WP02 ذخیره‌سازی مستقل و آزمون بومی را تحویل م�
 | userid_product/db.py | create/migrate/status صریح؛ بدون کشف خودکار config یا راه‌اندازی سرویس |
 | tools/qualify_userid_storage.py | cluster دورریختنی، آزمون native، capture خصوصی و بازیابی پس از SIGKILL |
 | tests/test_userid_storage_contracts.py | هفت آزمون قابل اجرای Linux/Windows بدون DB |
-| tests/test_userid_storage_pg.py | ۳۴ آزمون تراکنش و رقابت و نسخه‌ها روی PostgreSQL واقعی |
+| tests/test_userid_storage_pg.py | ۳۵ آزمون تراکنش و رقابت و نسخه‌ها روی PostgreSQL واقعی |
 
 requirements-userid اکنون jsonschema==4.25.1 و psycopg[binary]==3.3.6 دارد. requirements قدیمی، کد Compact و manifestهای آن تغییر نکرده‌اند. import هیچ اتصالی باز نمی‌کند. هر worker باید Database/Repository و اتصال خودش را داشته باشد؛ اشتراک یک connection میان workerها رابط مجاز نیست.
 
@@ -95,7 +95,7 @@ finding_history مرجع واقعی finding_key/revision است؛ feedback با 
 
 ## آزمون و پذیرش این تحویل
 
-مجموعهٔ قابل حمل: ۱۰۰ آزمون قرارداد/استخراج/مرز ذخیره و ۹۶ رگرسیون قدیمی؛ workflow روی Ubuntu و Windows اجرا می‌شود. ۳۴ آزمون native روی PostgreSQL 16 و 18 در workflow مستقل اجرا می‌شوند. نبود P24_USERID_TEST_DSN در اجرای native خطاست، نه skip موفق. ابزار local یک cluster تازه می‌سازد و اثری بر نصب موجود ندارد.
+مجموعهٔ قابل حمل: ۱۰۰ آزمون قرارداد/استخراج/مرز ذخیره و ۹۶ رگرسیون قدیمی؛ workflow روی Ubuntu و Windows اجرا می‌شود. ۳۵ آزمون native روی PostgreSQL 16 و 18 در workflow مستقل اجرا می‌شوند. نبود P24_USERID_TEST_DSN در اجرای native خطاست، نه skip موفق. ابزار local یک cluster تازه می‌سازد و اثری بر نصب موجود ندارد.
 
 ```text
 python -m pip install -r requirements-userid.txt
@@ -109,7 +109,7 @@ python -B -m unittest -v tests.test_userid_storage_pg
 
 معیار بازپخش: ۳۰۶٬۹۳۵ سند و ۶۷٬۰۹۵ درخواست منطقی، ۶۱٬۶۴۲ UID معتبر و ۵٬۴۵۳ مفقود، ۶۰ عضویت مشترک بین پنجره‌ها و ۶۶ pending. باید digest رفتار ذخیره‌شده با replay مستقل همین نسخه تطبیق کند. زمان extraction و publication جدا گزارش می‌شوند و شامل AD/وب/ES زنده نیستند؛ ظرفیت تولید یا پذیرش پایلوت از این نمونه نتیجه نمی‌شود.
 
-نتیجهٔ واقعی روی PostgreSQL 18.7 آزمایشی: تمام ۳۴ آزمون native و ۱۹۶ آزمون قابل حمل/رگرسیون موفق بودند. هر چهار capture به DB منتشر شدند؛ ۳۰۶٬۹۳۵ manifest و ۶۷٬۰۹۵ درخواست یکتا باقی ماندند. هویت معتبر/مفقود و ۶۶ pending دقیقاً با استخراج مستقل منطبق بود. replay پنجرهٔ اول، REPLAY_UNCHANGED و بدون تغییر cursor/epoch بود. پس از SIGKILL و راه‌اندازی مجدد همان cluster، fingerprint تمام جداول برنامه برابر ماند.
+نتیجهٔ واقعی روی PostgreSQL 18.7 آزمایشی: تمام ۳۵ آزمون native و ۱۹۶ آزمون قابل حمل/رگرسیون موفق بودند. هر چهار capture به DB منتشر شدند؛ ۳۰۶٬۹۳۵ manifest و ۶۷٬۰۹۵ درخواست یکتا باقی ماندند. هویت معتبر/مفقود و ۶۶ pending دقیقاً با استخراج مستقل منطبق بود. replay پنجرهٔ اول، REPLAY_UNCHANGED و بدون تغییر cursor/epoch بود. پس از SIGKILL و راه‌اندازی مجدد همان cluster، fingerprint تمام جداول برنامه برابر ماند.
 
 digest رفتارهای ذخیره‌شده و بازپخش مستقل نسخهٔ p24-userid-2.1 در scope یکسان، هر دو `0bb5ddd5669dd4129a6c52e3e8dcaedfd043d4d263de3a49da61a43dda94d3a5` بودند؛ بنابراین تطبیق فقط شمارش سطر نبود. publication چهار پنجره در محیط توسعه به ترتیب ۴۴٫۳۵، ۴۳٫۹۴، ۴۵٫۰۲ و ۴۴٫۵۶ ثانیه طول کشید، با اجرای هم‌زمان qualification مستقل و بدون کنترل بار پس‌زمینه. این اندازه‌گیری، ظرفیت یا latency سرور تولید نیست. نتیجهٔ PostgreSQL 16 و اجرای Windows از رسید واقعی CI خوانده شود.
 
