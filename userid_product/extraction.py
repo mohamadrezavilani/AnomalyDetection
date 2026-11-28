@@ -307,4 +307,5 @@ def extract_window(reader, source_scope, seen_at_ns, *, limits=Limits()):
         extractor.add(record)
     completed = source.window(reader, source_scope)
     validate_record(completed)
+    extractor.source_documents = reader._userid_documents
     return completed, extractor

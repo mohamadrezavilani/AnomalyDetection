@@ -1,6 +1,6 @@
 # تصمیم‌های معماری و برنامهٔ ادغام
 
-نسخهٔ مرجع مشترک ۱٫۵؛ تصمیم‌های WP00 حفظ و CR-001 برای تحویل WP01 پذیرفته شده است. WP01 در PR 93 ادغام شده و تغییر مرز بعدی در CR-002 ثبت شده است؛ وجود این فایل، مأموریت اجرایی WP02 تا WP06 ایجاد نمی‌کند.
+نسخهٔ مرجع مشترک ۱٫۶؛ تصمیم‌های WP00، CR-001 و بازبینی CR-002 حفظ شده‌اند. WP02 با دستور بعدی مالک اجرا می‌شود و CR-003 مرز گواهی منبع/ذخیره را تکمیل می‌کند؛ WP03 تا WP06 خودکار فعال نمی‌شوند.
 
 ## تصمیم‌ها
 
@@ -88,16 +88,25 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 
 نام روش در schema به معنای آمادگی آن نیست. WP01 زمینهٔ درخواست و intent را تحویل داده است. WP03 برای هر روش از جمله مدت اجرا و تلاش‌های ردشده، فیلد منتقل‌شده، مبدأ زمان، واحد، cutoff، کیفیت و حداقل تاریخچه را باید به آزمون همان روش متصل کند.
 
-## قالب گزارش
+## CR-003 — گواهی پنجره و ذخیرهٔ مستقل WP02
+
+- علت: count پنجره به‌تنهایی برای تشخیص replay، حذف/تغییر سند و cursor اتمیک کافی نیست. گواهی باید با دقیقاً همان منشأها و محتوای نرمال‌شده قابل بررسی باشد.
+- نسخه: p24-userid-2 → p24-userid-2.1 در خانوادهٔ v2؛ SourceWindow.document_digest اجباری و manifest خصوصی hashها در batch افزوده می‌شود. schema، مثال، producer، storage و آزمون‌ها با هم تغییر می‌کنند. identity/features و state/extractor نسخهٔ ۲ ثابت‌اند؛ اصل اصلاحات CR-002 حفظ است.
+- رابط جدید: userid-storage-1 شامل PublicationReceipt و AnalysisSnapshot پایتون، fence منبع/مرجع/پنجره/dirty و reference fingerprint است؛ شرح کامل [STORAGE_FA](STORAGE_FA.md) مرجع WP03/WP04 است.
+- ذخیره: DB مستقل با expected name/instance، migration اولیهٔ checksumدار، JSON بدون تغییر نوع عدد برای checkpoint/Behavior/summary، تاریخچه و journal actor قبلی، dirty و cursor اتمیک، pending شش پنجره و افق بستهٔ غیرقابل بازشدن. feedback با FK به revision واقعی یافته می‌ماند.
+- سازگاری/rollback: مصرف‌کنندهٔ ۲، payload نسخهٔ ۲٫۱ را صرفاً تغییرنام نمی‌دهد. state خصوصیِ ۲ و الگوریتم کلیدها تغییر نکرده‌اند. migration فقط برای DB جدید است؛ انتقال DB/baseline سشن وجود ندارد. rollback کد، DB را حذف یا Writer قدیمی را فعال نمی‌کند. قرارداد تاریخی v1 دست‌نخورده است.
+- آزمون: manifest، mutation/removal، رقابت دو Writer، rollback/قطع backend، هویت دیررس و retraction، sealing/expiry، snapshot علّی و fence/ACK، تاریخچه/feedback، تطبیق digest دادهٔ ذخیره‌شده با replay و recovery پس از SIGKILL در PostgreSQL آزمایشی.
+
+## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.5"
+document_version: "1.6"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha
 result_commit: exact-sha-or-NOT_CREATED
-contract_versions: p24-userid-2 / userid-identity-2 / userid-features-2
+contract_versions: p24-userid-2.1 / userid-identity-2 / userid-features-2
 status: READY | IN_PROGRESS | BLOCKED | REVIEW | VERIFIED | INTEGRATED
 files_changed: paths
 contract_changes: NONE-or-CR-id

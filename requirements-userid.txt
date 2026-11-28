@@ -1,2 +1,3 @@
-# WP01 pure/offline boundary dependency; installation/startup is owned by WP05.
+# Independent UserID development/runtime dependencies; deployment is owned by WP05.
 jsonschema==4.25.1
+psycopg[binary]==3.3.6

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json",
-  "title": "P24 UserID normalized integration contract v2",
+  "title": "P24 UserID normalized integration contract v2.1",
   "description": "Normalized boundaries, not a raw source identity parser or a production migration. Validate formats and semantic invariants with contracts.userid.validate.",
   "oneOf": [
     {
@@ -470,7 +470,7 @@
           "const": "SourceWindow"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -501,6 +501,9 @@
         },
         "source_finality": {
           "const": "NOT_ESTABLISHED"
+        },
+        "document_digest": {
+          "$ref": "#/$defs/Key"
         }
       },
       "required": [
@@ -513,7 +516,8 @@
         "source_records",
         "complete",
         "completeness_basis",
-        "source_finality"
+        "source_finality",
+        "document_digest"
       ],
       "additionalProperties": false
     },
@@ -524,7 +528,7 @@
           "const": "SourceRecord"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -595,7 +599,7 @@
           "const": "RequestIdentity"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -816,7 +820,7 @@
           "const": "FeatureSet"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "feature_version": {
           "const": "userid-features-2"
@@ -916,7 +920,7 @@
           "const": "Behavior"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -1109,7 +1113,7 @@
           "const": "AnalysisResult"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -1336,7 +1340,7 @@
           "const": "CaseView"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "source_scope": {
           "$ref": "#/$defs/Scope"
@@ -1415,7 +1419,7 @@
           "const": "RuntimeConfig"
         },
         "contract_version": {
-          "const": "p24-userid-2"
+          "const": "p24-userid-2.1"
         },
         "instance_id": {
           "type": "string",
