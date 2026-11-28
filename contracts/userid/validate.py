@@ -17,6 +17,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from . import CONTRACT_VERSION as CONTRACT
 
+CORE_REQUEST_GUID = re.compile(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})")
 FIVE = 300_000_000_000
 MAX_INT64 = 2**63 - 1
 ROOT = Path(__file__).with_name("v2")
@@ -39,7 +40,11 @@ def nonnegative_int64(value):
 
 
 Draft202012Validator.check_schema(SCHEMA)
-VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FORMATS)
+BOUNDARY_VALIDATORS = {
+    ref["$ref"].rsplit("/", 1)[1]: Draft202012Validator(
+        {"$ref": ref["$ref"], "$defs": SCHEMA["$defs"]}, format_checker=FORMATS)
+    for ref in SCHEMA["oneOf"]
+}
 
 
 class ContractViolation(ValueError):
@@ -62,10 +67,7 @@ def key(namespace, source_scope, value):
 
 def canonical_request_id(value):
     """Accepted Core GUID spellings. Separators are removable only at GUID positions."""
-    hex_group = r"[0-9a-fA-F]"
-    require(isinstance(value, str) and re.fullmatch(
-        rf"{hex_group}{{32}}|{hex_group}{{8}}(?:-{hex_group}{{4}}){{3}}-{hex_group}{{12}}", value),
-        "invalid_request_guid")
+    require(isinstance(value, str) and CORE_REQUEST_GUID.fullmatch(value), "invalid_request_guid")
     canonical = value.replace("-", "").lower()
     require(canonical != "0" * 32, "empty_request_guid")
     return canonical
@@ -122,7 +124,17 @@ def _identity(identity, scope, request_key):
 def _features(features):
     for direction in ("input", "output"):
         component = features[direction]
-        for summary in component["data"].get("numeric", {}).values():
+        snapshot = component["data"].get("feature_snapshot")
+        eligible = component["eligibility"]
+        if snapshot is not None:
+            parts = snapshot["completeness"]
+            require(snapshot["complete"] == all(p["complete"] for p in parts.values()),
+                    "snapshot_completeness_mismatch")
+            require(all(p["complete"] == (not p["reasons"]) for p in parts.values()),
+                    "axis_limit_reason_mismatch")
+        require(all(not enabled or (snapshot is not None and snapshot["completeness"][axis]["complete"])
+                    for axis, enabled in eligible.items()), "eligible_axis_needs_complete_snapshot")
+        for summary in (snapshot["numeric"].values() if snapshot else ()):
             low, high, mean = summary["min"], summary["max"], summary["mean"]
             require(low <= high, "numeric_summary_inverted_range")
             # A binary float computed as sum/count can round one ULP past an endpoint.
@@ -236,7 +248,10 @@ def _runtime_roots(record):
 
 def validate_record(record):
     _finite(record)
-    error = next(VALIDATOR.iter_errors(record), None)
+    require(isinstance(record, dict) and isinstance(record.get("record_type"), str), "schema_violation")
+    validator = BOUNDARY_VALIDATORS.get(record["record_type"])
+    require(validator is not None, "schema_violation")
+    error = next(validator.iter_errors(record), None)
     if error:
         raise ContractViolation("schema_violation")
     kind = record["record_type"]
@@ -301,6 +316,22 @@ def validate_record(record):
         elif result["api_outcome"] == "REPORTED_FAILURE":
             require(result["api_code"] not in (None, "G00000"),
                     "reported_failure_needs_failure_code")
+        attempt = record["observations"]["attempt"]
+        if attempt is not None:
+            pairs = {"ACCESS_DENIED": ("G00010", "UserAccessObjectsDoesNotContainAccessObject"),
+                     "INVALID_SESSION": ("G00002", "SessionIsNotValid"),
+                     "VALIDATION_REJECTED": ("G00003", "NullCheckError"),
+                     "RATE_LIMIT": ("GR0004", "RequestRateLimiting")}
+            require((attempt["result_code"], attempt["symbol"]) == pairs[attempt["kind"]],
+                    "attempt_needs_reviewed_code_and_symbol")
+            require(record["state"] == "COMPLETE" and record["occurred_at_ns"] == attempt["at_ns"]
+                    and record["result"]["api_code"] == attempt["result_code"]
+                    and record["result"]["api_name"] == attempt["symbol"],
+                    "attempt_needs_matching_public_completion")
+            require(not any(features[k] for k in ("actor_eligible", "account_eligible", "service_eligible", "result_eligible"))
+                    and not any(features[d]["eligibility"][k] for d in ("input", "output")
+                                for k in ("targets", "numeric", "shape")),
+                    "terminal_refusal_is_not_executed_business")
     elif kind == "AnalysisResult":
         _analysis(record)
     elif kind == "CaseView":

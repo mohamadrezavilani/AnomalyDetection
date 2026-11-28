@@ -8,11 +8,13 @@
     "event_time_ns": "1795851000000000000",
     "seen_at_ns": "1795851000000000000",
     "metadata": {
-      "RequestID": "11111111-1111-4111-8111-111111111111",
-      "UserID": "9007199254740993",
-      "CallPath": "Services.v1/WaterBills",
-      "IP": "N/A",
-      "UserAgent": "N/A"
+      "_source": {
+        "RequestID": "11111111-1111-4111-8111-111111111111",
+        "UserID": "9007199254740993",
+        "CallPath": "Services.v1/WaterBills",
+        "IP": "N/A",
+        "UserAgent": "N/A"
+      }
     },
     "message": "POST https://example.test/api HTTP/1.1 (G00000 | successful)\nInput: {\"Parameters\":{\"Identifier\":\"synthetic-bill\"}}",
     "origin": {
@@ -48,7 +50,7 @@
         "9007199254740993"
       ],
       "identity_as_of_ns": "1795851000000000000",
-      "missing_observed": true,
+      "missing_observed": false,
       "invalid_reasons": [],
       "evidence": [
         {
@@ -79,15 +81,35 @@
       "observed_at_ns": "1795851000000000000",
       "eligibility": {
         "targets": true,
-        "numeric": false,
-        "shape": false
+        "numeric": true,
+        "shape": true
       },
       "limitations": [],
       "data": {
-        "targets": {
-          "WaterBillID": [
-            "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
-          ]
+        "feature_snapshot": {
+          "targets": {},
+          "numeric": {},
+          "shape_hash": "f3473d283f95c81e649acad0d362280ead0d59d619d6ceb6cf3c536671a119f4",
+          "completeness": {
+            "targets": {
+              "complete": true,
+              "reasons": []
+            },
+            "numeric": {
+              "complete": true,
+              "reasons": []
+            },
+            "shape": {
+              "complete": true,
+              "reasons": []
+            }
+          },
+          "complete": true,
+          "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+          "visited_nodes": 3
+        },
+        "inquiry_subjects_v1": {
+          "WaterBillID": "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
         }
       }
     },
@@ -100,9 +122,7 @@
         "numeric": false,
         "shape": false
       },
-      "limitations": [
-        "CONTENT_NOT_OBSERVED"
-      ],
+      "limitations": [],
       "data": {}
     }
   },
@@ -123,7 +143,7 @@
         "9007199254740993"
       ],
       "identity_as_of_ns": "1795851000000000000",
-      "missing_observed": true,
+      "missing_observed": false,
       "invalid_reasons": [],
       "evidence": [
         {
@@ -166,15 +186,35 @@
         "observed_at_ns": "1795851000000000000",
         "eligibility": {
           "targets": true,
-          "numeric": false,
-          "shape": false
+          "numeric": true,
+          "shape": true
         },
         "limitations": [],
         "data": {
-          "targets": {
-            "WaterBillID": [
-              "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
-            ]
+          "feature_snapshot": {
+            "targets": {},
+            "numeric": {},
+            "shape_hash": "f3473d283f95c81e649acad0d362280ead0d59d619d6ceb6cf3c536671a119f4",
+            "completeness": {
+              "targets": {
+                "complete": true,
+                "reasons": []
+              },
+              "numeric": {
+                "complete": true,
+                "reasons": []
+              },
+              "shape": {
+                "complete": true,
+                "reasons": []
+              }
+            },
+            "complete": true,
+            "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+            "visited_nodes": 3
+          },
+          "inquiry_subjects_v1": {
+            "WaterBillID": "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
           }
         }
       },
@@ -187,13 +227,35 @@
           "numeric": false,
           "shape": false
         },
-        "limitations": [
-          "CONTENT_NOT_OBSERVED"
-        ],
+        "limitations": [],
         "data": {}
       }
     },
-    "quality": []
+    "quality": [
+      "IDENTITY_KIND_UNDETERMINED",
+      "OUTPUT_UNAVAILABLE"
+    ],
+    "observations": {
+      "version": "userid-observations-1",
+      "service_binding": "PUBLIC_OPERATION",
+      "request_context": {
+        "version": "userid-request-context-1",
+        "limited": [],
+        "values": {
+          "http_method": [
+            {
+              "value": "POST",
+              "sources": [
+                "public_http_completion"
+              ],
+              "first_ns": "1795851000000000000",
+              "undated": false
+            }
+          ]
+        }
+      },
+      "attempt": null
+    }
   },
   "AnalysisResult": {
     "record_type": "AnalysisResult",

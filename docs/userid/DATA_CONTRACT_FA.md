@@ -1,6 +1,6 @@
 # قرارداد داده و یکپارچه‌سازی UserID نسخهٔ ۲
 
-شناسهٔ قرارداد p24-userid-2، هویت userid-identity-2 و ویژگی userid-features-2 است. این قرارداد مرز اجزای جدید را تعریف می‌کند؛ parser، Detector، migration یا نصب اجرایی نیست.
+قرارداد جاری p24-userid-2، سیاست هویت userid-identity-2 و نسخهٔ ویژگی userid-features-2 است. شاخهٔ v2 شامل observations و attempt تحویل WP01 است. WP01، parser و producer مستقل این مرزها را پیاده‌سازی کرده؛ Detector، migration و نصب متعلق به بسته‌های بعدند.
 
 [Schema](../../contracts/userid/v2/schema.json) و [مثال‌های مصنوعی](../../contracts/userid/v2/examples.json) در contracts/userid/v2 ریشهٔ مخزن هستند. اعتبارسنج مرجع در contracts/userid/validate.py فقط ابزار conformance آفلاین است؛ خودبه‌خود به runtime وصل نمی‌شود.
 
@@ -70,11 +70,19 @@ actor_eligible به هویت VALID و زمان‌دار، عملیات COMPLETE 
 
 اجزای targets/numeric/shape مستقل‌اند. جزء eligible باید زمان و basis معتبر PUBLIC_API، BUSINESS_SQL یا REVIEWED_PROVIDER داشته باشد. UNCONFIRMED و UNAVAILABLE واجد شرایط نیستند. PARTIAL وضعیت نقص را حفظ می‌کند؛ استفادهٔ lower-bound یا هر آمار ناقص، تعریف روش و شاهد مستقل می‌خواهد.
 
-در دادهٔ نرمال‌شده، data.targets نگاشت محور مستند همان خدمت به آرایهٔ اثر انگشت نوع‌دار هدف‌هاست. برای مقدار رشته‌ای، فاصلهٔ ابتدا و انتها حذف و مقدار تهی رد می‌شود. برای عدد، فقط عدد صحیح دقیق پذیرفته می‌شود. SHA-256 روی UTF-8 نمایش JSON همان scalar با ensure_ascii=False محاسبه می‌شود. عدد ۱۲ و رشتهٔ «12» دو مقدار متمایزند. ترتیب آرایه معنای رتبه ندارد، تکرار عضو حفظ می‌شود. در AD هر ترکیب RequestID، محور و هدف فقط یک بار در شمار درخواست وارد می‌شود. شناسهٔ انجام‌دهنده، توکن یا کد برگشتیِ خروجی جانشین هدف ورودی نمی‌شود. برای repeated_target، target_diversity و long_target_enumeration، درخواست با ورودی معتبر مستقل از موفقیت، خطا یا نامعلومی نتیجه در ارزیابی وارد می‌شود.
+data.feature_snapshot همان قالب کراندار WP01 را دارد. targets، چندمجموعهٔ مقدارهای نوع‌دار هر مسیر است و numeric آمار count/min/max/mean هر مسیر را دارد. shape_hash اثر انگشت شکل است. eligibility به snapshot واقعی و complete بودن همان جزء نیاز دارد. اسکن کامل ممکن است هیچ هدفی در آن مسیر نیابد. برای روش‌های مربوط به هدف استعلام، WP03 علاوه بر این پرچم باید ورودی منتخب و محور مستند همان خدمت را در data.inquiry_subjects_v1 داشته باشد. BillId هم‌نام در خروجی، GUID درخواست، UserID و تعداد تکرار عضو آرایه جایگزین آن نمی‌شوند. در یک RequestID یک هدف تأییدشده تنها یک بار در شمار درخواست به آن هدف وارد می‌شود. محتوای چندمقداری یک محور که نگاشت آن در مسیر WP01 تعریف نشده، برای همان محور پوشش نامعلوم دارد. یک feature_snapshot جدید در کنار snapshot موجود ذخیره نمی‌شود.
 
-data.numeric نگاشت مسیر به count/min/max/mean و sum/values_hash اختیاری است. data.shape_hash اثر انگشت SHA-256 شکل است. WP01 و WP03 باید مسیر، قواعد گزینش و هش شکل را با fixture مشترک تثبیت کنند. eligibility هر جزء وجود مقدار سازگار همان جزء را لازم دارد. فقدان محور قابل‌شمارش، مقدار صفر تولید نمی‌کند. دادهٔ PARTIAL دلیل محدودیت را حفظ می‌کند. service_eligible نیز به service_key حل‌شده نیاز دارد. کلید درخواست و actor و behavior طبق الگوریتم قبلی است.
+service_eligible به service_key منتسب نیاز دارد. برای درخواست‌های دارای هدف ورودی معتبر، نتیجهٔ موفق، خطا و نامعلوم در شمار اهداف اثر ندارد. در ردِ پیش از اجرای خدمت، attempt با شاهد مقصد حفظ می‌شود. مقصد تنها نام خدمت است. بدون شاهد مستقل خودِ هدف، شناسهٔ قبض به آن درخواست نسبت داده نمی‌شود.
 
 REPORTED_SUCCESS برای پایان API به کد دقیق G00000 و واژهٔ ASCII successful با تطبیق مستقل از بزرگی حروف وابسته است. api_name املای اصلی را حفظ می‌کند. هر ۶۳٬۱۳۵ پیام پایان HTTP با این کد در چهار پنجره، واژهٔ successful با حروف کوچک داشتند. کد یا نام نامطمئن می‌تواند UNKNOWN بماند. business_state مستقل است و نتیجهٔ مالی در برنامهٔ پایه OUT_OF_SCOPE می‌ماند. پاسخ موفق provider جانبی، نتیجهٔ نهایی را عوض نمی‌کند.
+
+## observations و CR-001
+
+Behavior اکنون observations با version=userid-observations-1، service_binding، request_context و attempt دارد. زمینه با userid-request-context-1، مقادیر کراندار و منشأ و زمان رشته‌ای نگهداری می‌شود. دادهٔ بدنه جای header احراز‌شده نیست؛ missing/limited/چندمقداری باید توسط مصرف‌کننده حفظ شود. IP و UA actor یا نوع حساب تعیین نمی‌کنند.
+
+attempt تنها با پایان عمومی هم‌زمان و جفت دقیق کد/نام نسخه‌دار قابل ادعاست: ACCESS_DENIED، INVALID_SESSION، VALIDATION_REJECTED یا RATE_LIMIT. requested_service مقصد درخواست‌شده است، نه اجرای آن. در attempt، actor/account/service/result و همهٔ eligibilityهای محتوا برای اجرای عادی خاموش‌اند. WP03 برای تحلیل اقدام ردشده، هویت و تاریخ و منشأ مناسب همان روش را جدا بررسی می‌کند. هم‌زمانی dispatch قطعی و رد پیش از اجرا، تعارض شواهد است.
+
+CR-001 در p24-userid-1.1 منتشر شد. نسخهٔ ۲ همان observations و قواعد attempt را حفظ می‌کند. schema و مثال‌های تحویل ۱٫۱ در contracts/userid/v1 و اعتبارسنج اصلی در commit 2965e9f9 قابل بازیابی‌اند.
 
 ## تحلیل، مرجع و پرونده
 
@@ -95,8 +103,8 @@ consumer باید نسخهٔ ناشناخته را رد یا به مسیر نا�
 فرمان‌های بررسی توسعه:
 
 ```text
-python -m pip install jsonschema==4.25.1
-python -B -m unittest -v tests.test_userid_contracts
+python -m pip install -r requirements-userid.txt
+python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction
 python -B -m contracts.userid.validate
 ```
 

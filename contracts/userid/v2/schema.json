@@ -682,34 +682,30 @@
         "data": {
           "type": "object",
           "properties": {
-            "targets": {
+            "feature_snapshot": {
+              "$ref": "#/$defs/FeatureSnapshot"
+            },
+            "inquiry_subjects_v1": {
               "type": "object",
-              "minProperties": 1,
-              "propertyNames": {
-                "minLength": 1
-              },
+              "additionalProperties": {
+                "$ref": "#/$defs/Key"
+              }
+            },
+            "postal_contacts": {
+              "type": "object",
               "additionalProperties": {
                 "type": "array",
-                "minItems": 1,
                 "items": {
-                  "$ref": "#/$defs/Key"
+                  "$ref": "#/$defs/Nanoseconds"
                 }
               }
             },
-            "numeric": {
-              "type": "object",
-              "minProperties": 1,
-              "maxProperties": 128,
-              "additionalProperties": {
-                "$ref": "#/$defs/NumericSummary"
-              }
-            },
-            "shape_hash": {
-              "$ref": "#/$defs/Key"
+            "postal_cache_returned_at_ns": {
+              "$ref": "#/$defs/Nanoseconds"
             }
           },
-          "required": [],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "required": []
         }
       },
       "required": [
@@ -791,72 +787,6 @@
                   "shape"
                 ],
                 "additionalProperties": false
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "eligibility": {
-                "properties": {
-                  "targets": {
-                    "const": true
-                  }
-                }
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "data": {
-                "required": [
-                  "targets"
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "eligibility": {
-                "properties": {
-                  "numeric": {
-                    "const": true
-                  }
-                }
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "data": {
-                "required": [
-                  "numeric"
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "eligibility": {
-                "properties": {
-                  "shape": {
-                    "const": true
-                  }
-                }
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "data": {
-                "required": [
-                  "shape_hash"
-                ]
               }
             }
           }
@@ -1072,6 +1002,9 @@
           },
           "maxItems": 64,
           "uniqueItems": true
+        },
+        "observations": {
+          "$ref": "#/$defs/Observations"
         }
       },
       "required": [
@@ -1090,7 +1023,8 @@
         "known_at_ns",
         "result",
         "features",
-        "quality"
+        "quality",
+        "observations"
       ],
       "additionalProperties": false
     },
@@ -1588,6 +1522,279 @@
         "mean"
       ],
       "additionalProperties": false
+    },
+    "Observations": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "userid-observations-1"
+        },
+        "service_binding": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "request_context": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "userid-request-context-1"
+            },
+            "values": {
+              "type": "object",
+              "propertyNames": {
+                "enum": [
+                  "ip",
+                  "user_agent",
+                  "application",
+                  "platform",
+                  "app_version",
+                  "origin",
+                  "device_id",
+                  "http_method"
+                ]
+              },
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "maxItems": 2,
+                      "minItems": 1,
+                      "uniqueItems": true
+                    },
+                    "first_ns": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/Nanoseconds"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "undated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "sources",
+                    "first_ns",
+                    "undated"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 4
+              }
+            },
+            "limited": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 32,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "version",
+            "values",
+            "limited"
+          ],
+          "additionalProperties": false
+        },
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "ACCESS_DENIED",
+                    "INVALID_SESSION",
+                    "VALIDATION_REJECTED",
+                    "RATE_LIMIT"
+                  ]
+                },
+                "requested_service": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 160
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "result_code": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "symbol": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "at_ns": {
+                  "$ref": "#/$defs/Nanoseconds"
+                },
+                "stage": {
+                  "const": "REJECTED_BEFORE_CONFIRMED_EXECUTION"
+                }
+              },
+              "required": [
+                "kind",
+                "requested_service",
+                "result_code",
+                "symbol",
+                "at_ns",
+                "stage"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "service_binding",
+        "request_context",
+        "attempt"
+      ],
+      "additionalProperties": false
+    },
+    "AxisCompleteness": {
+      "type": "object",
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Code"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "complete",
+        "reasons"
+      ]
+    },
+    "TypedTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "integer"
+            },
+            "value": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        }
+      ]
+    },
+    "FeatureSnapshot": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TypedTarget"
+            }
+          }
+        },
+        "numeric": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/NumericSummary"
+          }
+        },
+        "shape_hash": {
+          "$ref": "#/$defs/Key"
+        },
+        "completeness": {
+          "type": "object",
+          "properties": {
+            "targets": {
+              "$ref": "#/$defs/AxisCompleteness"
+            },
+            "numeric": {
+              "$ref": "#/$defs/AxisCompleteness"
+            },
+            "shape": {
+              "$ref": "#/$defs/AxisCompleteness"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "targets",
+            "numeric",
+            "shape"
+          ]
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "array_contract": {
+          "const": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH"
+        },
+        "visited_nodes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "targets",
+        "numeric",
+        "shape_hash",
+        "completeness",
+        "complete",
+        "array_contract",
+        "visited_nodes"
+      ]
     }
   }
 }

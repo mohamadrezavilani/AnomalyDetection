@@ -67,10 +67,10 @@ class UserIDContracts(unittest.TestCase):
 
     def test_raw_source_invalid_identity_is_not_silently_a_valid_actor(self):
         raw = self.sample("SourceRecord")
-        raw["metadata"]["UserID"] = "****"
+        raw["metadata"]["_source"]["UserID"] = "****"
         validate_record(raw)  # Transport preserves input for the WP01 classifier.
         projected = self.sample("RequestIdentity")
-        projected["identity"]["user_id"] = raw["metadata"]["UserID"]
+        projected["identity"]["user_id"] = raw["metadata"]["_source"]["UserID"]
         self.rejected(projected)
 
     def test_missing_identity_keeps_service_evaluation_available(self):
@@ -394,15 +394,18 @@ class UserIDContracts(unittest.TestCase):
 
     def test_distinct_input_targets_independent_of_outcome(self):
         r = self.sample()
-        tokens = ["a"*64, "b"*64, "b"*64]
-        r["features"]["input"]["data"] = {"targets": {"WaterBillID": tokens}}
+        data = r["features"]["input"]["data"]
+        tokens = [{"type":"string","value":v} for v in ("A", "B", "B")]
+        data["feature_snapshot"]["targets"]["items[].BillID"] = tokens
+        reviewed = data["inquiry_subjects_v1"]["WaterBillID"]
         for code, name, outcome, eligible in (("G00000", "Successful", "REPORTED_SUCCESS", True),
                                                ("GD2068", None, "REPORTED_FAILURE", True),
                                                (None, None, "UNKNOWN", False)):
             r["result"].update(api_code=code, api_name=name, api_outcome=outcome)
             r["features"]["result_eligible"] = eligible
             validate_record(r)
-            self.assertEqual(r["features"]["input"]["data"]["targets"]["WaterBillID"], tokens)
+            self.assertEqual(data["feature_snapshot"]["targets"]["items[].BillID"], tokens)
+            self.assertEqual(data["inquiry_subjects_v1"]["WaterBillID"], reviewed)
         r["service_key"] = None
         self.rejected(r)
         r["features"]["service_eligible"] = False
@@ -417,25 +420,26 @@ class UserIDContracts(unittest.TestCase):
         self.rejected(r)
         c.update(status="AVAILABLE", data={})
         self.rejected(r)
-        for invalid in ({}, {"WaterBillID":[]}, {"WaterBillID":["12345"]}):
-            c["data"] = {"targets": invalid}
-            self.rejected(r)
+        c = self.sample("FeatureSet")
+        c["input"]["data"]["inquiry_subjects_v1"] = {"WaterBillID":"12345"}
+        self.rejected(c)
 
     def test_eligible_numeric_and_shape_require_their_own_payload(self):
         r = self.sample("FeatureSet")
         comp = r["input"]
         stats = {"min": 1, "max": 3, "mean": 2, "count": 2}
-        comp.update(eligibility={"shape": True, "numeric": True, "targets": False},
-                    data={"shape_hash":"a"*64, "numeric":{"a[]":stats}})
+        snapshot = comp["data"]["feature_snapshot"]
+        snapshot["numeric"] = {"a[]": stats}
         validate_record(r)
         stats["max"] = 0
         self.rejected(r)
-        stats["max"] = 3
-        stats["mean"] = 1000
+        stats.update(max=3, mean=1000)
         self.rejected(r)
         stats["mean"] = 2
-        del comp["data"]["shape_hash"]
+        snapshot.update(complete=False)
+        snapshot["completeness"]["shape"] = {"complete":False, "reasons":["SHAPE_LIMIT"]}
         self.rejected(r)
+        comp.update(status="PARTIAL", limitations=["SHAPE_LIMIT"])
         comp["eligibility"]["shape"] = False
         validate_record(r)
 
@@ -539,18 +543,18 @@ class UserIDContracts(unittest.TestCase):
         raw = self.sample("SourceRecord")
         identity, behavior = self.sample("RequestIdentity"), self.sample()
         scope = raw["source_scope"]
-        guid = canonical_request_id(raw["metadata"]["RequestID"])
+        guid = canonical_request_id(raw["metadata"]["_source"]["RequestID"])
         self.assertEqual(guid, behavior["request_id"])
         proof = identity["identity"]["evidence"][0]
         self.assertEqual(proof["document_key"], document_key(scope, raw["origin"]["_index"],
                                                              raw["origin"]["_id"]))
         self.assertEqual(proof["request_key"], key("userid-request-1", scope, guid))
-        self.assertEqual(proof["observed_user_id"], raw["metadata"]["UserID"])
+        self.assertEqual(proof["observed_user_id"], raw["metadata"]["_source"]["UserID"])
         code, name = re.search(r"\(([A-Z0-9]+) \| ([a-zA-Z]+)\)", raw["message"]).groups()
         self.assertEqual((code, name), (behavior["result"]["api_code"], behavior["result"]["api_name"]))
         source_target = json.loads(raw["message"].split("Input: ", 1)[1])["Parameters"]["Identifier"]
         expected = hashlib.sha256(json.dumps(source_target, ensure_ascii=False).encode()).hexdigest()
-        self.assertEqual(behavior["features"]["input"]["data"]["targets"]["WaterBillID"], [expected])
+        self.assertEqual(behavior["features"]["input"]["data"]["inquiry_subjects_v1"]["WaterBillID"], expected)
         for symbol in ("successful", "Successful", "SUCCESSFUL"):
             behavior["result"]["api_name"] = symbol
             validate_record(behavior)
