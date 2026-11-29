@@ -2,23 +2,26 @@
 
 WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
 The WP00 contract review includes compatibility with the real WP01 producer.
-WP02 was integrated in PR 94 (c927446), WP03 in PR 95 (d51765d).
-The owner explicitly assigns **WP04 UserID API, frontend, cases and feedback**
-while the manager's independent review continues. Preserve the reviewed detector
-code and coordinate any necessary read/storage extension through CR-005.
+WP02 was integrated in PR 94 (c927446), WP03 in PR 95 (d51765d), and WP04
+in PR 96 (39242835). The owner explicitly assigns **WP05 independent runtime,
+installation/recovery and preserved read-only legacy presentation** next.
+Preserve the reviewed detector and web contracts; CR-006 adds only the deployment
+envelope and lifecycle. The manager's independent review continues.
 Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
 then the assigned work package. The UserID rebuild contracts live in
 `contracts/userid/v3/`; schema, semantic validator and examples are one contract.
 
-- WP04 may implement `userid_product/web`, an additive read-model migration,
-  atomic read projections, versioned HTTP contracts, browser/native tests and docs.
+- WP05 may implement `userid_product/runtime`, bounded source/analysis/web/history
+  scheduling, scoped Tasks, archive presentation, inventory, backup/restore and tests.
   Test and merge the reviewed result to main under the owner's authorization.
-- WP05-WP06 are not automatically assigned. Do not implement production
-  collectors or deployment implicitly.
-- Preserve the current Compact runtime bytes and its manifests in WP04.
-  The current version must remain available for presentation. Do not start or
-  stop collectors, change production DBs or deploy this phase. Disposable local
-  p24_userid_test_* databases are authorized for native WP02 verification.
+- WP06 is not automatically assigned. Actual server cutover follows a concrete,
+  reviewed inventory/plan and the existing native/browser/recovery/capacity/restore
+  gate below. Build and verify operational commands before asking for that
+  final decision. No production operation has been executed by this assignment.
+- Preserve current Compact runtime bytes/manifests and the existing detector/UI
+  contracts. The preserved web remains independently available. Disposable
+  p24_userid_test_* databases, synthetic workers/ports and scoped CI Tasks are
+  authorized for verification; no production evidence/database deletion is authorized.
 - New identity is metadata UserID, namespaced by source scope. Never put it in
   the legacy session_id field or manufacture an account from masked Session/IP.
 - Missing identity, invalid/conflicting identity, and unknown guest/account kind

@@ -1,0 +1,86 @@
+name: UserID independent runtime
+on:
+  pull_request:
+    paths:
+      - 'userid_product/**'
+      - 'contracts/userid/**'
+      - 'requirements-userid*.txt'
+      - 'tests/*userid_runtime*'
+      - 'tools/inspect_userid_host.py'
+      - 'tools/qualify_userid_storage.py'
+      - 'docs/userid/**'
+      - '.github/workflows/userid-runtime.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'userid_product/**'
+      - 'contracts/userid/**'
+      - 'requirements-userid*.txt'
+      - 'tests/*userid_runtime*'
+      - 'tools/inspect_userid_host.py'
+      - 'tools/qualify_userid_storage.py'
+      - 'docs/userid/**'
+      - '.github/workflows/userid-runtime.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolation:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-userid-runtime.txt
+      - name: Verify pinned package and isolation
+        run: python -B -m unittest -v tests.test_userid_runtime.PortableRuntime
+      - name: Exercise actual Windows Task install, invocation and disable
+        if: runner.os == 'Windows'
+        run: python -B -m unittest -v tests.test_userid_runtime.WindowsTasks
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_DB: p24_userid_test_runtime_ci
+          POSTGRES_USER: p24_userid_test_owner
+          POSTGRES_PASSWORD: test-only-userid-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_runtime_ci user=p24_userid_test_owner password=test-only-userid-ci'
+      P24_USERID_TEST_PG_BIN: '/usr/lib/postgresql/${{ matrix.postgres }}/bin'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install matching official PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client-${{ matrix.postgres }}
+      - run: python -m pip install -r requirements-userid-runtime.txt -r requirements-compact.txt
+      - name: Exercise actual lifecycle, ES transport, archive and restore
+        run: python -B -m unittest -v tests.test_userid_runtime_pg
+      - name: Verify legacy runtime is unchanged
+        run: python -B -c "from compact_product.version import verify; print(verify())"

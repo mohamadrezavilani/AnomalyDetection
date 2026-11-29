@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/runtime/v1/schema.json",
+  "title": "Explicit UserID deployment envelope v1",
+  "type": "object",
+  "properties": {
+    "deployment_version": {"const": "p24-userid-deployment-1"},
+    "runtime": {"$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/RuntimeConfig"},
+    "python_executable": {"type": "string", "minLength": 1, "maxLength": 512},
+    "secrets_file": {"type": "string", "minLength": 1, "maxLength": 512},
+    "source_start_ns": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$"},
+    "bind_host": {"type": "string", "minLength": 1, "maxLength": 64},
+    "reviewer": {"type": "string", "minLength": 1, "maxLength": 128},
+    "source_budget_seconds": {"type": "integer", "minimum": 15, "maximum": 600},
+    "source_page_size": {"type": "integer", "minimum": 1, "maximum": 10000},
+    "history": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {
+          "start_ns": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$"},
+          "end_ns": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$"}
+        }, "required": ["start_ns", "end_ns"], "additionalProperties": false}
+      ]
+    },
+    "legacy": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {
+          "code_root": {"type": "string", "minLength": 1, "maxLength": 512},
+          "project_root": {"type": "string", "minLength": 1, "maxLength": 512},
+          "database_name": {"type": "string", "minLength": 1, "maxLength": 63},
+          "source_schema": {"type": "string", "pattern": "^p24_compact_[a-z0-9_]{1,32}$"},
+          "ad_schema": {"type": "string", "pattern": "^p24_compact_ad_[a-z0-9_]{1,32}$"},
+          "stream_id": {"type": "string", "minLength": 1, "maxLength": 128},
+          "web_port": {"type": "integer", "minimum": 1024, "maximum": 65535, "not": {"const": 5022}}
+        }, "required": ["code_root", "project_root", "database_name", "source_schema", "ad_schema", "stream_id", "web_port"],
+        "additionalProperties": false}
+      ]
+    }
+  },
+  "required": ["deployment_version", "runtime", "python_executable", "secrets_file", "source_start_ns",
+    "bind_host", "reviewer", "source_budget_seconds", "source_page_size", "history", "legacy"],
+  "additionalProperties": false
+}

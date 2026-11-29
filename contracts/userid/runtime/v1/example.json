@@ -1,0 +1,35 @@
+{
+  "deployment_version": "p24-userid-deployment-1",
+  "runtime": {
+    "record_type": "RuntimeConfig",
+    "contract_version": "p24-userid-3",
+    "instance_id": "userid-example",
+    "source_scope": "p24:example:core",
+    "database_name": "p24_userid_example",
+    "web_port": 5022,
+    "task_prefix": "P24-UserID",
+    "code_root": "C:/P24/UserID/code",
+    "data_root": "C:/P24/UserID/data",
+    "enabled_roles": ["ingest", "analysis", "web", "supervisor"],
+    "overlap_windows": 2,
+    "pending_wait_windows": 6,
+    "source_lag_seconds": 60
+  },
+  "python_executable": "C:/P24/UserID/venv/Scripts/python.exe",
+  "secrets_file": "C:/P24/UserID/data/secrets.local.json",
+  "source_start_ns": "1800000000000000000",
+  "bind_host": "127.0.0.1",
+  "reviewer": "example-operator",
+  "source_budget_seconds": 180,
+  "source_page_size": 500,
+  "history": null,
+  "legacy": {
+    "code_root": "C:/P24/Legacy",
+    "project_root": "C:/P24/Legacy",
+    "database_name": "example_legacy_database",
+    "source_schema": "p24_compact_v2",
+    "ad_schema": "p24_compact_ad_v2",
+    "stream_id": "REPLACE_WITH_OBSERVED_STREAM",
+    "web_port": 5021
+  }
+}

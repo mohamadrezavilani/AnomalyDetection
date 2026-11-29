@@ -23,6 +23,7 @@ starts no service or connection.
 | [WP02 storage and handoff](docs/userid/STORAGE_FA.md) | Migration, publication/recovery, revisions, retention and the WP03 interface |
 | [WP03 detectors and handoff](docs/userid/DETECTORS_FA.md) | Methods, evidence, readiness, budgets, retention and qualification |
 | [WP04 web and handoff](docs/userid/WEB_FA.md) | HTTP contract, indexed cases, pinned witnesses, feedback and browser checks |
+| [WP05 operations](docs/userid/OPERATIONS_FA.md) | Independent runtime, scoped Tasks, archive presentation, explicit cutover and verified restore |
 | [30-criterion mapping](docs/userid/CRITERIA_STATUS.csv) | Historical criteria mapped to explicit UserID semantics and limits |
 | [JSON schema](contracts/userid/v3/schema.json) | Normalized boundary structure |
 | [Synthetic examples](contracts/userid/v3/examples.json) | Shared fixtures without private captures |
@@ -45,6 +46,6 @@ The validator performs no network or database initialization. WP01 provides pure
 source adapters and an explicit offline replay command; it starts no collector.
 Native PostgreSQL storage tests require an explicit isolated p24_userid_test_*
 database; missing configuration is an error, not a successful skip. See the WP02
-handoff. Detectors are implemented in WP03; the web factory is implemented in WP04; production runtime belongs to WP05.
+handoff. Detectors are implemented in WP03; the web factory is implemented in WP04; WP05 supplies the independent runtime and preserved archive; production cutover remains explicitly gated.
 The existing Compact manifest is checked separately with
 `python -B -m compact_product version`.

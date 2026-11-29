@@ -1,6 +1,6 @@
 # هماهنگی و تصمیم‌های بازطراحی UserID
 
-نسخهٔ مرجع مشترک **۱٫۸**؛ WP00، WP01 و WP02 و بازبینی‌های CR-002/003 ادغام شده‌اند. WP03 نیز در PR 95 ادغام شد. مأموریت جاری WP04 است؛ وب و read API و تغییر افزایشی ذخیره، آزمون و ادغام main مجازند. ارزیابی مستقل مدیر ادامه دارد. WP05/WP06 و نصب جدا هستند.
+نسخهٔ مرجع مشترک **۱٫۹**؛ WP00 تا WP04 در main ادغام شده‌اند. مأموریت جاری WP05 اجرا/نصب مستقل و حفظ نمایش آرشیوی است؛ دریافت زنده فقط در محیط آزمایشی مستقل برای qualification اجرا می‌شود. ارزیابی مستقل مدیر و gate اجرایی سرور برقرارند؛ WP06 جداست.
 
 ## تصمیم‌ها
 
@@ -117,11 +117,20 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - سازگاری/rollback: Writer WP03 بدون migration 003 مسیر قبلی را حفظ می‌کند؛ HTTP ناقص‌بودن read model را 503 می‌دهد. بازسازی projection batchدار و صریح است و detector را اجرا نمی‌کند. بازگشت کد، DB را حذف یا Writer قدیمی را فعال نمی‌کند؛ استقرار/restore بر عهدهٔ WP05 است.
 - آزمون: قرارداد HTTP و دقت رشتهٔ Int64، native استخراج تا API و نظر، قفل/rollback/بازتحلیل/پین تاریخی، timeout واقعی، projection rebuild و Chromium واقعی. شرح و نتیجهٔ قطعی در [WEB_FA](WEB_FA.md)، PR و سند مشترک ثبت می‌شوند؛ پایلوت/دقت تولید پذیرش WP06 هستند.
 
+## CR-006 — اجرا و نصب مستقل WP05
+
+- نسخه: p24-userid-deployment-1 پوشش جدا روی RuntimeConfig مرکزیِ تغییرنکرده است؛ schema، مثال مصنوعی، validator و CLI با هم تحویل می‌شوند. v3، model WP03، HTTP v1 و SQL 001 تا 003 ثابت‌اند؛ migration تازه لازم نیست.
+- مالکیت: code/data/venv و endpoint و instance/scope مشخص؛ advisory lease برای نقش، controller محدود به PID/creation/argv/token و Taskهای نام‌دار همان نصب است. حالت پیش‌فرض فرمان‌های مدیریتی PLAN_ONLY است.
+- منبع: ingest پیوسته و اتمیک، recheck محدود و ثبت تلاش پیش از IO؛ history صریح، محدود و روی بازهٔ پوشش‌داده‌شده است. خرابی پنجره cursor را جلو نمی‌برد؛ retry دستی دورهٔ تازهٔ قابل مشاهده است.
+- قدیمی: code و manifest ثابت، Taskهای قدیمی با Action/XML کنترل‌شده، توقف با token و آرشیو SELECT-only روی پورت قبلی؛ تاریخ پیش‌فرض از دادهٔ ذخیره‌شده و عدم نوشتن بررسی می‌شوند.
+- backup/recovery: snapshot مشترک pg_dump و fingerprint، restore فقط DB تازه، بررسی جدول/sequence و حفظ دادهٔ اصلی. rollback جدید Writer قدیمی را روشن نمی‌کند و آرشیو را متوقف نمی‌کند.
+- gate: نصب واقعی پس از inventory و برنامهٔ مشخص و native/browser/recovery/capacity/restore تأییدشده است. qualification مصنوعی پذیرش ظرفیت تولید نیست. [OPERATIONS_FA](OPERATIONS_FA.md) مرجع کد، فرمان و محدودیت و تحویل WP06 است.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.8"
+document_version: "1.9"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha
