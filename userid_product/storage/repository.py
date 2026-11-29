@@ -292,7 +292,9 @@ class Repository:
             existing = self._existing(source_scope,incoming)
             prepared = []
             late = []
-            touched = {start} if old_window is None or old_window["quarantine"] != batch.quarantine else set()
+            # A changed capture certificate is itself new coverage evidence,
+            # even when an extra document leaves the logical Behavior unchanged.
+            touched = {start}
             merged_bytes = 0
             for rid,state in incoming.items():
                 previous = existing.get(rid)

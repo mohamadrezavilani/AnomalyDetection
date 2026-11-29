@@ -126,6 +126,19 @@ class PostgreSQLStorage(unittest.TestCase):
             self.assertIsNotNone(self.repo.select_work(self.scope))
         self.assertEqual(self.repo.commit_analysis(original,{},[finding(original)])["status"],"ANALYSIS_COMMITTED")
 
+    def test_changed_capture_certificate_requeues_analysis_even_when_behavior_is_identical(self):
+        root=hit();self.publish([root])
+        work=self.snapshot();self.repo.commit_analysis(work,{},[])
+        original=self.behavior()
+        receipt=self.publish([root,hit(doc="duplicate-semantic-document")])
+        self.assertEqual(receipt["changed_behaviors"],0)
+        self.assertEqual(self.behavior()["revision"],original["revision"])
+        self.assertIsNotNone(self.repo.select_work(self.scope))
+        refreshed=self.snapshot()
+        self.assertEqual(refreshed.capture_revision,2)
+        self.assertEqual(refreshed.source_window["source_records"],2)
+        self.assertEqual(self.repo.commit_analysis(refreshed,{},[])["status"],"ANALYSIS_COMMITTED")
+
     def test_identical_replay_changes_neither_cursor_epoch_nor_history(self):
         self.publish([hit()])
         before = self.repo.source_status(self.scope)

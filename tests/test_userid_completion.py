@@ -198,7 +198,7 @@ class CompletionOracles(unittest.TestCase):
 
     def test_new_contract_examples_validate_without_source_or_database(self):
         from contracts.userid.validate import ROOT
-        for record in json.loads((ROOT/"repair-examples.json").read_text()).values():validate_record(record)
+        for record in json.loads((ROOT/"repair-examples.json").read_text(encoding="utf-8")).values():validate_record(record)
 
     def test_r09_float_accumulation_is_identical_across_hash_seeds(self):
         program="from userid_product.analysis.statistics import js_distance; print(js_distance({str(n):n+1 for n in range(200)}, {str(n):201-n for n in range(200)}).hex())"
@@ -254,10 +254,10 @@ class CompletionOracles(unittest.TestCase):
     def test_r14_registry_matches_worker_and_historical_families(self):
         from userid_product.analysis.policy import METHODS
         root=Path(__file__).resolve().parents[1]
-        registry=json.loads((root/'userid_product/analysis/registry.json').read_text())
+        registry=json.loads((root/'userid_product/analysis/registry.json').read_text(encoding="utf-8"))
         self.assertEqual({x['method'] for x in registry},set(METHODS))
         self.assertEqual(len(registry),30)
-        matrix=list(csv.DictReader((root/"docs/userid/METHOD_ACCEPTANCE.csv").read_text().splitlines()))
+        matrix=list(csv.DictReader((root/"docs/userid/METHOD_ACCEPTANCE.csv").read_text(encoding="utf-8").splitlines()))
         self.assertEqual({row["method"] for row in matrix},set(METHODS))
         for row in matrix:
             if row["method"]!="payment_result":
@@ -265,7 +265,7 @@ class CompletionOracles(unittest.TestCase):
                 self.assertEqual(json.loads(row["negative_sample"])["status"],"NORMAL")
             self.assertTrue(json.loads(row["boundary_sample"])["oracle"])
 
-        historical=list(csv.DictReader((root/'docs/userid/CRITERIA_STATUS.csv').read_text().splitlines()))
+        historical=list(csv.DictReader((root/'docs/userid/CRITERIA_STATUS.csv').read_text(encoding="utf-8").splitlines()))
         self.assertEqual(len(historical),30)
         for row in historical:
             for method in row['methods'].split(';'):
