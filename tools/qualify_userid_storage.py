@@ -101,6 +101,7 @@ def main(argv=None):
     parser.add_argument("--capture",type=Path,action="append",default=[])
     parser.add_argument("--web",action="store_true",help="Include WP04 native HTTP/read-model tests")
     parser.add_argument("--browser",action="store_true",help="Also exercise WP04 with actual Chromium")
+    parser.add_argument("--runtime",action="store_true",help="Also exercise WP05 processes and actual backup/restore")
     args = parser.parse_args(argv)
     if os.name!="posix":
         parser.error("local cluster harness requires Linux; use explicit test DSN on other platforms")
@@ -137,12 +138,13 @@ def main(argv=None):
         with psycopg.connect(**dict(config,dbname="postgres"),autocommit=True) as connection:
             connection.execute("CREATE DATABASE p24_userid_test_wp02")
             pg_version = connection.execute("SHOW server_version").fetchone()[0]
-        test_env = dict(env,P24_USERID_TEST_DSN=make_conninfo(**config))
+        test_env = dict(env,P24_USERID_TEST_DSN=make_conninfo(**config),P24_USERID_TEST_PG_BIN=str(args.pg_bin))
         test_log = args.report.with_suffix(".tests.log")
         with test_log.open("w",encoding="utf-8") as output:
             modules=["tests.test_userid_storage_pg","tests.test_userid_analysis_pg"]
             if args.web or args.browser:modules.append("tests.test_userid_web_pg")
             if args.browser:modules.append("tests.test_userid_web_browser")
+            if args.runtime:modules.append("tests.test_userid_runtime_pg")
             tests = subprocess.run([sys.executable,"-B","-m","unittest","-v",*modules],
                 cwd=ROOT,env=test_env,stdout=output,stderr=subprocess.STDOUT)
         if tests.returncode:

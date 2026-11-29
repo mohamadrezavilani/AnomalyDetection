@@ -1,0 +1,197 @@
+"""Bounded complete-window collection, finite rechecks and WP03 execution."""
+import re
+import threading
+import time
+
+from compact_behavior.source import retryable_source_failure
+from userid_product.source import ElasticWindow, FIVE
+from userid_product.extraction import extract_window
+from userid_product.analysis.runner import run_one
+from userid_product.storage import Database, Repository, StorageError, StaleFence
+from userid_product.web import create_app
+from userid_product.web.config import WebConfig
+from . import RuntimeErrorCode
+from .files import read, save
+
+
+def database(cfg, *, readonly=False):
+    return Database(cfg.secrets()["database"], expected_database=cfg.runtime["database_name"],
+                    instance_id=cfg.instance, read_only=readonly)
+
+
+def available_end(cfg, now_ns=None):
+    now_ns = time.time_ns() if now_ns is None else now_ns
+    return ((now_ns - cfg.runtime["source_lag_seconds"] * 1_000_000_000) // FIVE) * FIVE
+
+
+def capture(cfg, repository, start, *, history=False, reader_factory=ElasticWindow, stopped=lambda: False):
+    before = repository.source_status(cfg.scope)
+    reader = reader_factory(cfg.secrets()["elasticsearch"], start, start + FIVE,
+                            page_size=cfg.body["source_page_size"], budget=cfg.body["source_budget_seconds"])
+    certificate, batch = extract_window(reader, cfg.scope, str(time.time_ns()))
+    if stopped():
+        raise RuntimeErrorCode("CAPTURE_STOPPED_BEFORE_PUBLICATION")
+    return repository.publish(certificate, batch, expected_publication_epoch=before["publication_epoch"],
+                              history=history)
+
+
+def ingest_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda: False, now_ns=None):
+    path = cfg.data / "ingest.json"
+    state = read(path, dict(jobs=[]))
+    before = repository.source_status(cfg.scope)
+    frontier = int(before["next_ns"])
+    if not state["jobs"]:
+        if frontier + FIVE > available_end(cfg, now_ns):
+            return dict(status="IDLE", next_ns=str(frontier))
+        starts = [frontier] + list(range(max(int(before["start_ns"]),
+                     frontier - cfg.runtime["overlap_windows"] * FIVE), frontier, FIVE))
+        state["jobs"] = [dict(start_ns=str(at), attempts=0, fresh=at == frontier) for at in starts]
+        save(path, state)
+    job = state["jobs"][0]
+    at = int(job["start_ns"])
+    if job["fresh"] and at < frontier:
+        state["jobs"].pop(0)
+        save(path, state)
+        return dict(status="RECOVERED_COMMITTED_WINDOW", start_ns=str(at))
+    if job["attempts"] >= 3:
+        raise RuntimeErrorCode("SOURCE_WINDOW_ATTEMPTS_EXHAUSTED")
+    job["attempts"] += 1
+    save(path, state)  # A crash counts as an attempt, not a free infinite retry.
+    receipt = capture(cfg, repository, at, reader_factory=reader_factory, stopped=stopped)
+    state["jobs"].pop(0)
+    save(path, state)
+    return dict(receipt, window_start_ns=str(at), recheck=not job["fresh"])
+
+
+def history_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda: False, now_ns=None):
+    job = cfg.body["history"]
+    if job is None:
+        raise RuntimeErrorCode("HISTORY_RANGE_REQUIRED")
+    path = cfg.data / "history.json"
+    state = read(path, dict(job=job, next_ns=job["start_ns"], attempts=0, complete=False))
+    if state.get("job") != job:
+        raise RuntimeErrorCode("HISTORY_JOB_CHANGED_REPREPARE")
+    if state["complete"] or int(state["next_ns"]) >= int(job["end_ns"]):
+        state["complete"] = True
+        save(path, state)
+        return dict(status="COMPLETE")
+    before = repository.source_status(cfg.scope)
+    # The core cursor never jumps or rewinds. Initial catch-up is forward ingest;
+    # a history job only revisits an explicit, already-covered finite interval.
+    if int(before["next_ns"]) < int(job["end_ns"]):
+        return dict(status="WAITING_FOR_COVERED_RANGE")
+    if int(before["next_ns"]) + FIVE <= available_end(cfg, now_ns) or repository.select_work(cfg.scope):
+        return dict(status="WAITING_FOR_LIVE_AND_ANALYSIS")
+    if state["attempts"] >= 3:
+        raise RuntimeErrorCode("HISTORY_WINDOW_ATTEMPTS_EXHAUSTED")
+    state["attempts"] += 1
+    save(path, state)
+    at = int(state["next_ns"])
+    receipt = capture(cfg, repository, at, history=True, reader_factory=reader_factory, stopped=stopped)
+    state.update(next_ns=str(at + FIVE), attempts=0, complete=at + FIVE >= int(job["end_ns"]))
+    save(path, state)
+    return dict(receipt, window_start_ns=str(at), history_complete=state["complete"])
+
+
+def work(lease):
+    cfg = lease.cfg
+    db = database(cfg)
+    repository = Repository(db)
+    lease.update(state="RUNNING")
+    failures = 0
+    try:
+        while not lease.stop.is_set():
+            try:
+                lease.update(state="ANALYZING" if lease.role == "analysis" else "RECEIVING")
+                if lease.role == "analysis":
+                    receipt = run_one(repository, cfg.scope)
+                elif lease.role == "history":
+                    receipt = history_step(cfg, repository, stopped=lease.stop.is_set)
+                else:
+                    receipt = ingest_step(cfg, repository, stopped=lease.stop.is_set)
+                failures = 0
+                # Keep heartbeat records small and free of evidence/identity.
+                safe = {k: v for k, v in receipt.items() if k in (
+                    "status", "window_start_ns", "next_ns", "changed_behaviors", "late_requests",
+                    "findings", "decisions", "recheck", "history_complete")}
+                lease.update(state="IDLE" if receipt["status"] == "IDLE" else "RUNNING",
+                             last_result=safe, last_success_ns=time.time_ns(), failure=None, retry=0)
+                if receipt["status"] == "COMPLETE" or receipt.get("history_complete"):
+                    return "COMPLETE"
+                if receipt["status"] in ("IDLE", "REFERENCE_REBUILD_REQUIRED") or receipt["status"].startswith("WAITING"):
+                    lease.stop.wait(1)
+            except StaleFence:
+                # Re-read fences and work on the next bounded iteration.
+                lease.stop.wait(.2)
+            except Exception as exc:
+                if lease.stop.is_set():
+                    return "STOPPED"
+                failures += 1
+                if not retryable_source_failure(exc) or failures >= 3:
+                    raise
+                lease.update(state="WAITING", failure="SOURCE_RETRY", retry=failures)
+                lease.stop.wait(min(2 ** failures, 8))
+    finally:
+        db.close()
+    return "STOPPED"
+
+
+def serve_app(app, host, port, stop, *, ready=lambda: None):
+    from waitress import create_server, wasyncore
+    server = create_server(app, host=host, port=port, threads=4, connection_limit=64,
+                           channel_timeout=30, cleanup_interval=5, asyncore_loop_timeout=.2,
+                           max_request_body_size=16384, outbuf_high_watermark=1_048_576)
+    def close():
+        stop.wait()
+        server.task_dispatcher.shutdown(timeout=5)
+        wasyncore.close_all(server._map if hasattr(server, "_map") else server.map)
+    thread = threading.Thread(target=close, daemon=True)
+    thread.start()
+    try:
+        ready()
+        server.run()
+    finally:
+        stop.set()
+        thread.join(10)
+
+
+def web(lease):
+    cfg = lease.cfg
+    private = cfg.secrets()
+    app = create_app(WebConfig(cfg.runtime["database_name"], cfg.instance, cfg.scope,
+                               reviewer=cfg.body["reviewer"]),
+                     private["database"], secret_key=private["web_secret"])
+    access_control(app, cfg)
+    @app.after_request
+    def identify(response):
+        response.headers["X-P24-Instance"] = cfg.instance
+        return response
+    serve_app(app, cfg.body["bind_host"], 5022, lease.stop,
+              ready=lambda: lease.update(state="WEB_LISTENING", port=5022))
+
+
+def access_control(app, cfg):
+    """Local binding by default; explicit credentials for a network listener."""
+    import hmac
+    from flask import request, Response
+    auth = cfg.secrets().get("web_auth")
+    if auth is None:
+        return
+    @app.before_request
+    def authenticate():
+        if request.path == "/healthz":
+            return
+        offered = request.authorization
+        if (offered is None or offered.type.lower() != "basic" or
+                not hmac.compare_digest((offered.username or "").encode(), auth["username"].encode()) or
+                not hmac.compare_digest((offered.password or "").encode(), auth["password"].encode())):
+            return Response("Authentication required", status=401,
+                            headers={"WWW-Authenticate": 'Basic realm="P24 UserID", charset="UTF-8"'})
+
+
+def error_code(exc):
+    value = str(exc)
+    if isinstance(exc, (RuntimeErrorCode, StorageError)) and re.fullmatch(r"[A-Z0-9_]{1,96}", value):
+        return value
+    state = getattr(exc, "sqlstate", None)
+    return "POSTGRESQL_" + state if state and re.fullmatch(r"[A-Z0-9]{5}", state) else "WORKER_OPERATION_FAILED"

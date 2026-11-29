@@ -1,0 +1,126 @@
+# اجرای مستقل و نگهداری نسخهٔ قدیمی — WP05
+
+مرجع مشترک ۱٫۹، ۲۹ نوامبر ۲۰۲۶ تهران. مبنا: PR 96 و commit برابر 39242835baeced993d3289f062518c2cb459efe2. شناسهٔ build برابر USERID-RUNTIME-20261129-1 است. CR-006 پوشش اجرایی p24-userid-deployment-1 را روی RuntimeConfig موجود اضافه می‌کند؛ قرارداد v3، مدل WP03، HTTP نسخهٔ ۱ و migrationهای 001 تا 003 تغییر نمی‌کنند. این تحویل توسعه، اجرای فرمان روی سرور یا پذیرش ظرفیت واقعی نیست.
+
+## اجزای قابل اجرا
+
+| جزء | رفتار |
+|---|---|
+| prepare | بررسی manifest، مسیر واقعی، DB/instance/source و migration صریح؛ به‌صورت پیش‌فرض PLAN_ONLY |
+| ingest | پنجرهٔ کامل ES با projection حاوی UserID؛ استخراج و publication اتمیک WP02 |
+| analysis | اجرای run_one موجود WP03 و projection/ACK موجود WP04؛ بدون تغییر روش یا مدل |
+| web | Waitress روی تنها پورت ۵۰۲۲؛ تنظیمات و secret و reviewer مستقل |
+| history | یک بازهٔ صریحِ پوشش‌داده‌شده، حداکثر ۲۸۸ پنجره؛ تقدم دریافت و صف AD |
+| supervisor | نقش‌های فعال همین نصب؛ حداکثر سه تلاش راه‌اندازی، با شمارش پایدار |
+| archive-web | نمایش Compact با کد ثابت و نقش SQL فقط SELECT؛ چرخهٔ عمر مستقل از stop/rollback نسخهٔ جدید |
+
+دریافت اولیهٔ تاریخچه، همان پیشروی پیوستهٔ ingest از source_start_ns است. نشانگر منبع جهش یا عقب‌گرد نمی‌کند. نقش history برای بازخوانی محدودِ بازهٔ قبلاً پوشش‌داده‌شده است؛ تاریخچهٔ پیش از start یا پرش به زنده بدون قرارداد جدید ایجاد نمی‌شود. فقدان سند و پنجرهٔ معتبرِ خالی با شکست تمامیت فرق دارد.
+
+هر پنجرهٔ تازه حداکثر دو پنجرهٔ overlap قبلی را در صف محلی محدود قرار می‌دهد. در حالت عقب‌ماندگی صفر، همان پنجره‌ها پیوسته poll نمی‌شوند. شمارش تلاش پیش از دریافت ثبت می‌شود؛ crash هم تلاش محسوب می‌شود. پس از سه شکست، کار BLOCKED می‌ماند و cursor جلو نمی‌رود. پس از رفع علت و توقف نقش‌های منبع، retry-source --apply بودجهٔ یک دورهٔ دستی جدید را ثبت می‌کند؛ این فرمان داده یا cursor را تغییر نمی‌دهد. pending و sealing همان سیاست watermark رویداد WP02 هستند.
+
+## تنظیمات و استقلال نصب
+
+[Schema اجرایی](../../contracts/userid/runtime/v1/schema.json) و [مثال مصنوعی](../../contracts/userid/runtime/v1/example.json) مرجع‌اند. مثال روی سرور قابل اجرا فرض نشود: start، scope، DB، مسیرها، stream قدیمی و پورت واقعی باید از ممیزی و تصمیم نصب بیایند. legacy=null فقط نصب آزمایشی/مستقل بدون نسخهٔ قدیمی را مدل می‌کند؛ در cutover این پروژه باید مشخصات نسخهٔ موجود ثبت شود.
+
+پوشهٔ code، پوشهٔ data و code/project قدیمی با مسیر واقعی disjoint بررسی می‌شوند؛ alias و symlink مجوز استفاده از مسیر مشترک نمی‌دهند. Python جدید از venv قدیمی گرفته نمی‌شود. config و secrets خارج از code نگهداری می‌شوند. owner.json نصب را به instance، DB، source، code/data، fingerprint بسته و endpointهای منبع/DB می‌بندد؛ تغییر endpoint با همان scope پذیرفته نمی‌شود. تغییر رمز اتصال نیازمند تغییر هویت منبع نیست.
+
+فایل secrets.local.json خصوصی شامل database، elasticsearch و web_secret است؛ maintenance فقط برای CREATE DATABASE صریح، legacy_database برای نقش SELECT قدیمی و web_auth اختیاری برای دسترسی وب است. database به نام دقیق DB جدید محدود است؛ maintenance فقط postgres است. config واقعی، secret، داده و گزارش backup وارد Git نمی‌شوند. هیچ تنظیم قدیمی به‌صورت خودکار کشف یا اجرا نمی‌شود.
+
+نمونهٔ ساختاری خصوصی با مقادیر جایگزین:
+
+```json
+{
+  "database": {"host":"127.0.0.1","port":5432,"dbname":"p24_userid_example","user":"NEW_RUNTIME_ROLE","password":"REPLACE"},
+  "elasticsearch": {"host":"https://example.invalid","index_pattern":"REPLACE","username":"REPLACE","password":"REPLACE","verify_certs":true},
+  "web_secret":"REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES",
+  "web_auth":{"username":"REPLACE","password":"REPLACE_WITH_AT_LEAST_16_CHARACTERS"},
+  "maintenance":{"host":"127.0.0.1","port":5432,"dbname":"postgres","user":"EXPLICIT_ADMIN","password":"REPLACE"},
+  "legacy_database":{"host":"127.0.0.1","port":5432,"dbname":"OBSERVED_OLD_DATABASE","user":"OLD_SELECT_ONLY_ROLE","password":"REPLACE"}
+}
+```
+
+bind پیش‌فرض مثال 127.0.0.1 است. listener شبکه‌ای بدون web_auth رد می‌شود. در صورت تنظیم web_auth، HTML/API آرشیو و نسخهٔ جدید Basic Auth دارند؛ healthz فقط زنده بودن را نشان می‌دهد. Basic Auth در دسترسی شبکه‌ای باید پشت HTTPS/reverse proxy اجرا شود؛ secret نام اپراتور، ادعای SSO ایجاد نمی‌کند. وب توسعهٔ Flask مسیر نصب نیست.
+
+## چرخهٔ عمر و Taskها
+
+نصب به Python 3.12 و requirements-userid-runtime.txt نیاز دارد. code در انتشار ثابت و data خارج از آن قرار می‌گیرد. بستهٔ Git و manifest تحویل‌اند؛ ZIP روتین یا مسیر به‌روزرسانی درجا برای نسخهٔ قدیمی ایجاد نشده است. دستور پایه در code جدید:
+
+```text
+python -m pip install -r requirements-userid-runtime.txt
+python -B -m userid_product.runtime version --config ABSOLUTE_DEPLOYMENT_JSON
+python -B -m userid_product.runtime prepare --config ABSOLUTE_DEPLOYMENT_JSON
+python -B -m userid_product.runtime prepare --config ABSOLUTE_DEPLOYMENT_JSON --create-database --apply
+python -B -m userid_product.runtime status --config ABSOLUTE_DEPLOYMENT_JSON
+```
+
+برای DB موجودِ متعلق به همین نصب، create-database حذف می‌شود. prepare ضمن ایجاد source دقیق، migrationهای موجود را صریح اجرا می‌کند؛ داده reset نمی‌شود. تغییر نصب در حال اجرا پذیرفته نمی‌شود. وب خودکار migrate/backfill نمی‌کند.
+
+start، stop، rollback، prepare، task-install، task-disable، backup، restore و legacy-freeze بدون --apply فقط برنامه برمی‌گردانند. run، scheduled و archive-web entry point پردازه‌اند؛ مسیر کنترل عادی start است. status و version خواندنی‌اند. legacy-inventory فقط با --receipt یک گزارش محلی می‌نویسد.
+
+```text
+python -B -m userid_product.runtime start --config ABSOLUTE_DEPLOYMENT_JSON --apply
+python -B -m userid_product.runtime stop --config ABSOLUTE_DEPLOYMENT_JSON --apply
+python -B -m userid_product.runtime retry-source --config ABSOLUTE_DEPLOYMENT_JSON --apply
+python -B -m userid_product.runtime task-install --config ABSOLUTE_DEPLOYMENT_JSON --apply
+python -B -m userid_product.runtime task-install --role archive --config ABSOLUTE_DEPLOYMENT_JSON --apply
+python -B -m userid_product.runtime rollback --config ABSOLUTE_DEPLOYMENT_JSON --apply
+```
+
+Taskهای Windows فقط P24-UserID-INSTANCE-supervisor و P24-UserID-INSTANCE-archive هستند. Action شامل Python و config و working directory دقیق است؛ Task موجود با Action متفاوت overwrite/disable نمی‌شود. نصب Task آن را فوراً start نمی‌کند. Task از SYSTEM و RestartCount=3 استفاده می‌کند؛ رمز در Action نیست. desired roles خالی پس از stop باعث می‌شود Task یا reboot، دریافت/AD را خودکار روشن نکند. Task آرشیو مستقل است.
+
+نقش اجرایی علاوه بر PID به زمان ایجاد پردازه، argv و token متصل است و advisory lease در DB/instance/source/role دارد. start تا وضعیت واقعی نقش‌ها، به‌ویژه bind وب، صبر می‌کند؛ stop با token و خروج تأییدشده تمام می‌شود. هیچ PID ناشناس یا پردازهٔ نصب دیگر kill نمی‌شود. source/SQL error فقط code و SQLSTATE بی‌محتوا دارد؛ DSN و exception خصوصی چاپ نمی‌شوند. status backlog منبع، صف AD، زمان heartbeat و آخرین نتیجهٔ محدود را جدا می‌دهد.
+
+## ممیزی و برنامهٔ مشخص سرور
+
+ابتدا فقط فایل stdlib-only زیر روی سرور فعلی اجرا می‌شود؛ نه import پروژه دارد، نه به DB وصل می‌شود و نه Task/Worker را تغییر می‌دهد:
+
+```text
+.venv\Scripts\python.exe tools\inspect_userid_host.py --project ABSOLUTE_OLD_PROJECT_ROOT --output UserID_Host_Inventory.json
+```
+
+مسیر فایل ابزار باید محل واقعی دریافت آن باشد. ممیزی، candidateهای code root، تطبیق manifest، listenerهای ۵۰۲۱/۵۰۲۲، Taskهای P24 و fingerprint argv پردازه‌های Compact را می‌دهد. argv کامل و رمز چاپ نمی‌شود. با این نتیجه، پورت اصلی ارائه و listener اضافی، مسیر کد ثابت، نام DB/schema/stream، Taskها و زمان شروع منبع جدید در برنامهٔ اجرایی ثبت می‌شوند. اگر پورت اصلی قدیمی ۵۰۲۲ باشد، تعارض با الزام پورت جدید تصمیم حل‌نشده است؛ کد آن را پنهانی جابه‌جا نمی‌کند.
+
+آرشیو به نقش login فقط SELECT نیاز دارد؛ superuser، CREATE و هر مجوز مؤثر INSERT/UPDATE/DELETE/TRUNCATE/TRIGGER رد می‌شوند. نقش باید USAGE دو schema و SELECT جدول‌ها و sequenceهایشان داشته باشد. ساخت/تغییر این نقش یک اقدام صریح DBA در برنامهٔ نهایی است؛ ابزار inventory خودش آن را ایجاد نمی‌کند.
+
+## ترتیب cutover قابل بررسی
+
+۱. ثبت inventory خواندنی و config مستقل؛ تثبیت code قدیمی و تأیید نمایش فعلی، backup/restore قبلی و شواهد native/browser/recovery/capacity. فایل acceptance باید fingerprint همین بسته و نتیجهٔ PASS هر gate را داشته باشد؛ دادهٔ مصنوعی جای ظرفیت نمایندهٔ تولید را نمی‌گیرد.
+
+۲. legacy-inventory --receipt OLD_INVENTORY.json، سپس legacy-freeze بدون --apply برای برنامهٔ دقیق. apply فقط پس از بررسی همین برنامه و receipt بدون تغییر اجرا می‌شود. دو Task شناخته‌شدهٔ قدیمی با XML و Action دقیق کنترل می‌شوند؛ supervisor و سپس history/ingest/analysis/web با token خود نصب متوقف می‌شوند. نسخهٔ ناشناخته یا token نامعتبر متوقف نمی‌شود و خطای صریح می‌دهد.
+
+۳. archive-web روی پورت قبلی و با role SELECT راه می‌افتد. راه‌اندازی نمایش در freeze تأیید می‌شود. root و قالب‌ها و صفحه‌بندی قدیمی حفظ‌اند؛ برچسب آرشیو اضافه می‌شود، همهٔ POSTها رد می‌شوند و تاریخ پیش‌فرض incidents از آخرین دادهٔ ذخیره‌شده است. آمادگی آماری یا freshness قدیمی بازنویسی نمی‌شود.
+
+۴. legacy-backup و legacy-restore از وضعیت نهایی متوقف‌شده؛ restore فقط در DB تازه انجام می‌شود. تطبیق تمام جدول‌ها و sequenceها در هر دو schema و برابری وضعیت اصلی با backup لازم است. receipt فقط پس از اجرای واقعی VERIFIED می‌شود.
+
+۵. start جدید تنها پس از تأیید freeze، غیرفعال بودن Taskهای قدیمی، نبود پردازهٔ قدیمی، پاسخ آرشیوی و restore نهایی مجاز است. Taskهای جدید سپس با Action دقیق ثبت می‌شوند. وب آرشیوی پس از stop/rollback جدید برقرار می‌ماند. rollback به هیچ عنوان Writer قدیمی را روشن یا DB را حذف نمی‌کند.
+
+فرمان‌های عملیاتی این ترتیب:
+
+```text
+python -B -m userid_product.runtime legacy-inventory --config ABSOLUTE_DEPLOYMENT_JSON --receipt OLD_INVENTORY.json
+python -B -m userid_product.runtime legacy-freeze --config ABSOLUTE_DEPLOYMENT_JSON --receipt OLD_INVENTORY.json
+python -B -m userid_product.runtime legacy-freeze --config ABSOLUTE_DEPLOYMENT_JSON --receipt OLD_INVENTORY.json --acceptance QUALIFICATION.json --apply
+python -B -m userid_product.runtime legacy-backup --config ABSOLUTE_DEPLOYMENT_JSON --pg-bin ABSOLUTE_PG_BIN --apply
+python -B -m userid_product.runtime legacy-restore --config ABSOLUTE_DEPLOYMENT_JSON --pg-bin ABSOLUTE_PG_BIN --receipt LEGACY_BACKUP_RECEIPT --target p24_userid_legacy_restore_check --apply
+```
+
+این‌ها برنامهٔ اجرایی‌اند و در تحویل توسعه روی سرور کاربر اجرا نشده‌اند. مقادیر placeholder جای برنامهٔ تأییدشدهٔ سرور نیستند. پس از توقف بخشی از نقش‌ها و شکست یک gate، وضعیت صریح گزارش می‌شود؛ بازگشت خودکار به Writer قبلی یا حذف شاهد انجام نمی‌شود.
+
+## backup و restore نسخهٔ جدید
+
+```text
+python -B -m userid_product.runtime backup --config ABSOLUTE_DEPLOYMENT_JSON --pg-bin ABSOLUTE_PG_BIN --apply
+python -B -m userid_product.runtime restore --config ABSOLUTE_DEPLOYMENT_JSON --pg-bin ABSOLUTE_PG_BIN --receipt BACKUP_RECEIPT --target p24_userid_restore_check --apply
+```
+
+pg_dump و fingerprint جدول‌ها از یک snapshot صادرشدهٔ REPEATABLE READ استفاده می‌کنند. sequenceها MVCC نیستند؛ مقدارشان پیش و پس از dump مقایسه می‌شود. اگر sequence در این بازه جلو برود، backup موفق اعلام نمی‌شود و پس از آرام‌شدن نوشتن دوباره گرفته می‌شود. custom dump فقط schema مربوط را شامل می‌شود؛ فایل تنظیمات و رمزها داخل آن نیستند، اما داده و بازخورد حساس‌اند و در data/backups خصوصی می‌مانند. رمز به command line ابزار داده نمی‌شود. فایل ناتمام به‌جای backup موفق عرضه نمی‌شود.
+
+restore فقط CREATE روی DB تازهٔ p24_userid_* دارد؛ target موجود، DB جاری و DB قدیمی رد می‌شوند. pg_restore تراکنشی است؛ شکست، DB آزمایشی را با خطای صریح نگه می‌دارد و دادهٔ اصلی را تغییر نمی‌دهد. تطبیق محتوا/تعداد جدول‌ها، revision، نظر و وضعیت sequenceها شرط VERIFIED است. ابزار client PostgreSQL باید با نسخهٔ server سازگار باشد. secret/cfg جداگانه باید در پشتیبان خصوصی نصب نگهداری شوند؛ بازیابی داده خودکار config یا مسیر سرویس را عوض نمی‌کند.
+
+## آزمون و حدود تحویل
+
+PortableRuntime جداسازی مسیر و alias، marker/endpoint، schema، حالت PLAN_ONLY، مالکیت PID، credential وب، Task specification و gate را بررسی می‌کند. suite اختصاصی Windows، ثبت واقعی Task، اجرای entry point و disable را در Windows CI انجام می‌دهد؛ نبود Windows محلی موفقیت آن محسوب نمی‌شود.
+
+NativeRuntime با PostgreSQL واقعی، ES پروتکل آزمایشی، پردازه‌های واقعی، Waitress روی ۵۰۲۲، crash/restart پردازه، توقف مستقل دو نصب، سقف recheck، failure بدون پیشروی، lease رقابتی، آرشیو با پرونده و شاهد واقعیِ مصنوعی، عدم نوشتن، نقش SQL، backup/restore دو schema و حفظ sequenceها را بررسی می‌کند. تست‌های WP02/WP03/WP04 و مرورگر موجود نیز حفظ‌اند. qualifier با --runtime، PG موقت و recovery پس از SIGKILL را اجرا می‌کند. نتایج دقیق و CI روی همان درخت کد در PR و مرجع مشترک ثبت می‌شوند.
+
+پورت/Task/ES/DB سرور واقعی، حجم پرتراکم چندروزه، دقت برچسب‌خورده، ظرفیت هم‌زمان نماینده، پایلوت هشت‌ساعته و cutover/restore روی سرور کاربر NOT_RUN هستند. gate تولید با گزارش مصنوعی PASS نمی‌شود. بازنشستگی و حذف DB قدیمی پس از WP06 و پایان نیاز ارائه تصمیم جدا دارد؛ هیچ فرمان حذف داده در runtime تحویل نشده است.
