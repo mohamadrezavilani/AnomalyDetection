@@ -11,7 +11,8 @@ def robust(values, *, multiplier=6., lower=False, count=False):
     mad = median(abs(x-center) for x in values)
     # Explicit nonzero spread avoids zero-MAD threshold==constant false alerts.
     spread = max(multiplier*1.4826*mad,3*math.sqrt(center+1) if count else .05*abs(center),1e-9)
-    return (max(0.,center-spread) if lower else center+spread),center,mad
+    bound=center-spread if lower else center+spread
+    return (max(0.,bound) if lower and count else bound),center,mad
 
 
 def js_distance(counts, baseline):

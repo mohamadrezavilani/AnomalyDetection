@@ -81,6 +81,24 @@ class DetectorOracles(unittest.TestCase):
         _,ds=self.run_case(bodies)
         self.assertEqual(self.select(ds,"target_diversity")[0]["reason_code"],"CURRENT_FEATURE_COVERAGE_UNAVAILABLE")
 
+    def test_measurement_reports_actual_eligible_samples_not_all_requests(self):
+        bodies=[behavior(n+1,start=self.target) for n in range(20)]
+        for b in bodies[:2]:b["features"]["output"]["eligibility"]["numeric"]=False
+        _,ds=self.run_case(bodies)
+        d=self.select(ds,"response_numeric")[0]
+        self.assertEqual(d["details"]["coverage_total"],20)
+        self.assertEqual(d["details"]["coverage_eligible"],18)
+        for b in bodies[:4]:b["features"]["output"]["eligibility"]["numeric"]=False
+        _,ds=self.run_case(bodies);d=self.select(ds,"response_numeric")[0]
+        self.assertEqual(d["status"],"INSUFFICIENT_DATA");self.assertEqual(d["details"]["coverage_eligible"],16)
+
+    def test_negative_numeric_reference_is_not_clamped_to_zero(self):
+        refs=history(numeric=-100.)
+        _,ds=self.run_case([behavior(n+1,start=self.target,numeric=-100.) for n in range(20)],refs)
+        self.assertEqual(self.select(ds,"response_numeric")[0]["status"],"NORMAL")
+        _,ds=self.run_case([behavior(n+1,start=self.target,numeric=-1000.) for n in range(20)],refs)
+        self.assertEqual(self.select(ds,"response_numeric")[0]["status"],"ANOMALY")
+
     def test_partial_target_set_is_never_normal(self):
         policy=replace(Policy(),distinct_values=2)
         refs=history(policy=policy)
@@ -287,6 +305,13 @@ class DetectorOracles(unittest.TestCase):
         self.assertEqual(forest["status"],"ANOMALY")
         self.assertEqual(forest["details"]["score_kind"],"ISOLATION_PATH_SCORE_NOT_PROBABILITY")
         _,ds=self.run_case([behavior(n+1,start=self.target) for n in range(20)],history(actors=20,requests=12))
+        self.assertEqual(self.select(ds,"isolation_forest")[0]["status"],"INSUFFICIENT_DATA")
+
+    def test_empty_windows_do_not_manufacture_isolation_forest_readiness(self):
+        refs=history(actors=0)
+        refs[0]["summary"]["actor_vectors"]=[[float(n%5),float(n%3),.5,1.] for n in range(128)]
+        refs[-1]["summary"]["actor_vectors"]=[[1.,1.,.5,1.] for _ in range(40)]
+        _,ds=self.run_case([behavior(n+1,start=self.target) for n in range(20)],refs)
         self.assertEqual(self.select(ds,"isolation_forest")[0]["status"],"INSUFFICIENT_DATA")
 
 

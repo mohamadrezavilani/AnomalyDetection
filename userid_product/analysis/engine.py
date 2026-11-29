@@ -47,12 +47,12 @@ def _metric(row,method,dimension,policy):
     if method in ("actor_rate","service_rate"):return row["count"],row["count"]
     if method=="service_traversal":return len(row["services"]),row["count"]
     if method=="ip_rotation":
-        return (len(row["ips"]),row["ip_covered"]) if _covered(row,"ip_covered",policy) and "ips" not in row["limited"] else (None,0)
+        return (len(row["ips"]),row["ip_covered"]) if _covered(row,"ip_covered",policy) and "ips" not in row["limited"] else (None,row["ip_covered"])
     if method=="actor_population":
-        return (len(row["actors"]),row["identity_covered"]) if _covered(row,"identity_covered",policy) and "actors" not in row["limited"] else (None,0)
+        return (len(row["actors"]),row["identity_covered"]) if _covered(row,"identity_covered",policy) and "actors" not in row["limited"] else (None,row["identity_covered"])
     if method in ("repeated_target","target_diversity","shared_targets"):
         target=_target(row,dimension,policy)
-        if target is None:return None,0
+        if target is None:return None,row["targets"].get(dimension,{}).get("covered",0)
         if method=="repeated_target":return max(target["counts"].values(),default=0),target["covered"]
         if method=="target_diversity":return len(target["counts"]),target["covered"]
         if row["identity_covered"]<policy.coverage*row["count"]:return None,0
@@ -61,11 +61,11 @@ def _metric(row,method,dimension,policy):
         value=row["numeric"].get(dimension)
         if value and "numeric" not in row["limited"] and value["count"]>=policy.coverage*row["count"]:
             return value["sum"]/value["count"],value["count"]
-        return None,0
+        return None,value["count"] if value else 0
     if method in ("service_latency","request_span"):
         name="latency" if method=="service_latency" else "span"
         values=row[name]
-        return (values["sum"]/values["count"],values["count"]) if values["count"] and values["count"]>=policy.coverage*row["count"] else (None,0)
+        return (values["sum"]/values["count"],values["count"]) if values["count"] and values["count"]>=policy.coverage*row["count"] else (None,values["count"])
     if method=="rate_limit_rejections":return row["attempts"].get("RATE_LIMIT",0),row["attempts"].get("RATE_LIMIT",0)
     raise ValueError("UNKNOWN_SCALAR_METHOD")
 
@@ -106,19 +106,24 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     # Whole windows keep chronological boundaries, including calibration.
     if len(statrefs)>=policy.minimum_windows and len(vectors)>=policy.forest_train+policy.forest_calibration:
         split=max(1,len(statrefs)*2//3)
-        train=[v for r in statrefs[:split] for v in r["summary"]["actor_vectors"]][-1024:]
-        calibration=[v for r in statrefs[split:] for v in r["summary"]["actor_vectors"]][-512:]
-        if len(train)>=policy.forest_train and len(calibration)>=policy.forest_calibration and len(set(map(tuple,train)))>1:
+        train_rows=[(r["start_ns"],v) for r in statrefs[:split] for v in r["summary"]["actor_vectors"]][-1024:]
+        calibration_rows=[(r["start_ns"],v) for r in statrefs[split:] for v in r["summary"]["actor_vectors"]][-512:]
+        train=[v for _,v in train_rows];calibration=[v for _,v in calibration_rows]
+        used_windows=len({at for at,_ in train_rows+calibration_rows})
+        if used_windows>=policy.minimum_windows and len(train)>=policy.forest_train and len(calibration)>=policy.forest_calibration and len(set(map(tuple,train)))>1:
             forest=SmallIsolationForest(trees=32,sample=128,seed=17).fit(train)
             scores=[forest.score(v) for v in calibration]
-            forest_meta=(min(1.,max(scores)+.02),len(train)+len(calibration),len(statrefs))
+            forest_meta=(min(1.,max(scores)+.02),len(train)+len(calibration),used_windows)
 
     def emit(method,row,dimension=None,*,status="INSUFFICIENT_DATA",observed=None,threshold=None,
              reason="REFERENCE_WARMUP",windows=0,samples=0,mode="UNAVAILABLE",center=None,mad=None,
-             horizon=1,unit="requests",lower=False,score_kind="ROBUST_UPPER_TAIL",floor=False,witnesses=None):
+             horizon=1,unit="requests",lower=False,score_kind="ROBUST_UPPER_TAIL",floor=False,witnesses=None,
+             coverage_total=None,coverage_eligible=None):
         nonlocal decision_count
         supplied_witnesses=witnesses if witnesses is not None else row["witnesses"]
         supplied_witnesses=list({(w["behavior_key"],w["behavior_revision"]):w for w in supplied_witnesses}.values())[:64]
+        if coverage_total is None:coverage_total=int(observed or 0) if method in ("access_denied_attempts","invalid_session_attempts") else row["count"]
+        if coverage_eligible is None:coverage_eligible=coverage_total
         counts=current.manifest["counts"]
         total=sum(counts.get(k,0) for k in ("COMPLETE","PENDING","CONFLICT","EXPIRED"))
         if status in ("NORMAL","ANOMALY") and (not current.manifest["source_complete"]
@@ -139,7 +144,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             dimension=dimension,source_epoch=work.source_epoch,reference_epoch=work.reference_epoch,
             source_window_revision=work.source_window_revision,analyzed_at_ns=now,
             details=dict(policy_version=POLICY_VERSION,metric=dimension or method,unit=unit,reference_mode=mode,
-                         horizon_windows=horizon,coverage_total=row["count"],coverage_eligible=samples if floor else row["count"],
+                         horizon_windows=horizon,coverage_total=coverage_total,coverage_eligible=coverage_eligible,
                          lower_is_anomalous=lower,baseline_median=center,baseline_mad=mad,score_kind=score_kind,
                          limitations=sorted({x.upper() for x in row["limited"]} | ({schedule} if windows and method not in ("long_target_enumeration","long_ip_rotation","multi_scale_rate","service_sequence","timing_regularization") else set()))) )
         # Validate *all* decisions, including those represented by the receipt.
@@ -169,7 +174,8 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
 
     def scalar(method,row,dimension=None):
         observed,n=_metric(row,method,dimension,policy)
-        if observed is None:return emit(method,row,dimension,reason="CURRENT_FEATURE_COVERAGE_UNAVAILABLE")
+        total=row["targets"].get(dimension,{}).get("total",row["count"]) if method in ("repeated_target","target_diversity","shared_targets") else row["attempts"].get("RATE_LIMIT",0) if method=="rate_limit_rejections" else row["count"]
+        if observed is None:return emit(method,row,dimension,reason="CURRENT_FEATURE_COVERAGE_UNAVAILABLE",coverage_total=total,coverage_eligible=n)
         history=[];samples=0;windows=set();mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE"
         for ref,old in prior(row):
             if old is None:
@@ -189,9 +195,9 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                     added=[x[0 if method=="repeated_target" else 1] for x in ref["summary"]["target_peers"].get(dimension,[])]
                 if added:history+=added;samples+=sum(added);windows.add(ref["start_ns"])
         if len(windows)<policy.minimum_windows or samples<policy.minimum_samples:
-            return emit(method,row,dimension,observed=observed)
+            return emit(method,row,dimension,observed=observed,coverage_total=total,coverage_eligible=n)
         if method not in ("actor_rate","service_rate","service_traversal","ip_rotation","actor_population","rate_limit_rejections") and n<policy.minimum_current:
-            return emit(method,row,dimension,observed=observed,reason="CURRENT_SAMPLE_WARMUP")
+            return emit(method,row,dimension,observed=observed,reason="CURRENT_SAMPLE_WARMUP",coverage_total=total,coverage_eligible=n)
         threshold,center,mad=robust(history,multiplier=policy.mad_multiplier,count=method not in ("response_numeric","service_latency","request_span"))
         low,_,_=robust(history,multiplier=policy.mad_multiplier,lower=True,count=method!="response_numeric")
         lower=method in ("service_rate","actor_population","response_numeric") and observed<low
@@ -205,18 +211,18 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             threshold=low if lower else threshold,reason="LOWER_TAIL" if lower else "UPPER_TAIL" if anomaly else "WITHIN_REFERENCE",
             windows=len(windows),samples=samples,mode=mode,center=center,mad=mad,lower=lower,
             unit="milliseconds" if method in ("service_latency","request_span") else "numeric_value" if method=="response_numeric" else "requests",
-            witnesses=witnesses)
+            witnesses=witnesses,coverage_total=total,coverage_eligible=n)
 
     def distribution(method,row,name,coverage):
         if not _covered(row,coverage,policy) or name in row["limited"]:
-            return emit(method,row,reason="CURRENT_FEATURE_COVERAGE_UNAVAILABLE")
+            return emit(method,row,reason="CURRENT_FEATURE_COVERAGE_UNAVAILABLE",coverage_eligible=row[coverage])
         history=[old[name] for _,old in prior(row) if old and _covered(old,coverage,policy) and name not in old["limited"]]
         result=distribution_test(row[name],history,minimum_windows=policy.minimum_windows,minimum_samples=policy.minimum_samples,minimum_current=policy.minimum_current)
-        if result is None:return emit(method,row)
+        if result is None:return emit(method,row,coverage_eligible=row[coverage])
         score,threshold,center,mad,samples=result
         return emit(method,row,status="ANOMALY" if score>threshold else "NORMAL",observed=score,threshold=threshold,
             reason="DISTRIBUTION_CHANGE" if score>threshold else "WITHIN_REFERENCE",windows=len(history),samples=samples,
-            mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE",center=center,mad=mad,unit="distance",score_kind="JENSEN_SHANNON_DISTANCE")
+            mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE",center=center,mad=mad,unit="distance",score_kind="JENSEN_SHANNON_DISTANCE",coverage_eligible=row[coverage])
 
     def long_period(method,row,horizon,dimension=None):
         # Disjoint blocks; no multiplying a 5m observation into a long horizon.
