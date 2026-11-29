@@ -275,6 +275,7 @@ class NativeRuntime(unittest.TestCase):
         old = {**self.connection, "dbname": name}
         legacy_config = Config(source_schema="p24_compact_runtime_test", ad_schema="p24_compact_ad_runtime_test")
         writer = AnalysisStore(old, schema=legacy_config.source_schema, ad_schema=legacy_config.ad_schema)
+        self.addCleanup(writer.close)
         writer.init()
         from compact_behavior import inquiry
         from compact_product import case_selection
@@ -295,7 +296,8 @@ class NativeRuntime(unittest.TestCase):
             shutil.copyfile(CODE / path, destination)
         role = "p24_userid_archive_" + uuid.uuid4().hex[:8]
         with psycopg.connect(**old, autocommit=True) as c:
-            c.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
+            c.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal("synthetic-archive-role-only")))
             self.addCleanup(self.drop_role, role)
             for schema in (legacy_config.source_schema, legacy_config.ad_schema):
                 c.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(schema), sql.Identifier(role)))
@@ -305,7 +307,7 @@ class NativeRuntime(unittest.TestCase):
             source_schema=legacy_config.source_schema, ad_schema=legacy_config.ad_schema, stream_id="test", web_port=5021)
         self.cfg = change(self.cfg, legacy=legacy)
         private = read(self.cfg.body["secrets_file"])
-        private["legacy_database"] = {**old, "user": role}
+        private["legacy_database"] = {**old, "user": role, "password": "synthetic-archive-role-only"}
         save(self.cfg.body["secrets_file"], private)
         prepare(self.cfg, apply=True)
         before = {s: fingerprint(writer.conn, s) for s in (legacy_config.source_schema, legacy_config.ad_schema)}

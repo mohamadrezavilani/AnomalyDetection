@@ -32,8 +32,9 @@ def save(path, value):
 @contextmanager
 def lock(path):
     with open(path, "a+b") as file:
-        file.seek(0)
-        if not file.read(1):
+        # Windows denies reading another handle's locked byte. Metadata can be
+        # inspected before attempting the lock, including for nested contention.
+        if os.fstat(file.fileno()).st_size == 0:
             file.write(b"\0")
             file.flush()
         file.seek(0)
