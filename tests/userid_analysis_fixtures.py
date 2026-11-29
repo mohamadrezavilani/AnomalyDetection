@@ -6,6 +6,7 @@ import json
 from compact_behavior.extract import digest
 from contracts.userid.validate import ROOT,key,validate_record
 from userid_product.analysis import Policy,SUMMARY_VERSION
+from userid_product.numeric import extract as numeric_extract
 from userid_product.analysis.summary import build
 from userid_product.storage.protocol import AnalysisSnapshot,FIVE
 from .userid_storage_fixtures import T
@@ -22,7 +23,9 @@ def behavior(n=1,uid="12",*,start=T,offset=1_000_000_000,service="Services.v1/Wa
     f=b["features"];f["input"]["observed_at_ns"]=at;f["input"]["data"]["inquiry_subjects_v1"]={"WaterBillID":digest(target)}
     f["output"]=deepcopy(f["input"]);f["output"]["data"].pop("inquiry_subjects_v1")
     f["output"]["data"]["feature_snapshot"]["shape_hash"]=digest(shape)
-    f["output"]["data"]["feature_snapshot"]["numeric"]={"Amount":dict(min=numeric,max=numeric,mean=numeric,count=1)}
+    typed=numeric_extract({"Amount":numeric})
+    f["output"]["data"]["feature_snapshot"]["numeric"]=typed["numeric"]
+    f["output"]["data"]["numeric_paths_v1"]={"version":typed["version"],"paths":typed["paths"]}
     b["result"].update(api_code=code,api_outcome="REPORTED_SUCCESS" if code=="G00000" else "UNKNOWN")
     o=b["observations"];o["request_context"]["values"]={"ip":[dict(value=ip,sources=["log.IP"],first_ns=at,undated=False)]}
     o["timing"]=dict(reported_duration_ms=duration,first_evidence_ns=str(int(at)-5_000_000),last_evidence_ns=at)

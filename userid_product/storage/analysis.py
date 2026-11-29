@@ -15,6 +15,11 @@ from . import StorageError, StaleFence
 from .protocol import AnalysisSnapshot, FIVE, aligned, bounded_int, version
 
 
+def behavior_manifest(behaviors):
+    """Exact immutable input vector, including the complete DTO contents."""
+    return tuple(sorted((b["behavior_key"], b["revision"], digest(b)) for b in behaviors))
+
+
 def reference_fingerprint(work):
     """Fingerprint the exact causal summary input vector, including unavailable rows."""
     return digest([work.source_scope,work.reference_start_ns,work.start_ns,work.summary_version,work.model_version,
@@ -88,7 +93,8 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             dirty_version=window["dirty_version"],model_version=model_version,summary_version=summary_version,
             capture_revision=window["capture_revision"],reference_start_ns=str(reference_start),
             requested_reference_windows=reference_windows,source_window=window["certificate"],
-            behaviors=behaviors,references=tuple(projected),include_entities=include_entities)
+            behaviors=behaviors,references=tuple(projected),include_entities=include_entities,
+            behavior_manifest=behavior_manifest(behaviors))
 
 
 def _findings(repository, work, findings):
@@ -161,6 +167,8 @@ def _findings(repository, work, findings):
 def commit(repository, work, summary, findings, *, entities=None, fault=None):
     if not isinstance(work,AnalysisSnapshot):
         raise StorageError("ANALYSIS_SNAPSHOT_REQUIRED")
+    if aligned(work.start_ns)+FIVE != aligned(work.end_ns):
+        raise StorageError("ANALYSIS_WINDOW_MISMATCH")
     if not isinstance(summary,dict) or len(canonical(summary).encode("utf-8"))>repository.limits.summary_bytes:
         raise StorageError("SUMMARY_BYTES_BUDGET")
     if entities is not None:
@@ -186,6 +194,15 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
             raise StaleFence("ANALYSIS_SOURCE_REFERENCE_OR_DIRTY_FENCE_CHANGED")
         if window["acked_version"] == work.dirty_version:
             raise StaleFence("ANALYSIS_SNAPSHOT_ALREADY_ACKED")
+        rows = conn.execute("""SELECT b.body FROM userid.requests r JOIN userid.behaviors b USING(source_scope,behavior_key)
+            WHERE r.source_scope=%s AND r.logical_window_ns=%s ORDER BY r.behavior_key LIMIT %s""",
+            (work.source_scope,int(work.start_ns),repository.limits.extraction.requests+1)).fetchall()
+        if (len(rows)>repository.limits.extraction.requests
+                or behavior_manifest(work.behaviors)!=work.behavior_manifest
+                or behavior_manifest(r["body"] for r in rows)!=work.behavior_manifest):
+            raise StorageError("ANALYSIS_BEHAVIOR_SNAPSHOT_MUTATED")
+        if canonical(work.source_window)!=canonical(window["certificate"]):
+            raise StorageError("ANALYSIS_SOURCE_CERTIFICATE_MUTATED")
         references = conn.execute("""SELECT w.start_ns,w.revision,w.dirty_version,w.acked_version,
             a.summary_revision,a.summary_hash,a.summary_version,a.model_version,a.source_window_revision
             FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
@@ -225,6 +242,8 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
                        source_window_revision=work.source_window_revision,analyzed_at_ns=str(now))
         history["references"]=[{k:r[k] for k in ("start_ns","status","summary_revision","summary_hash","source_window_revision")} for r in work.references]
         history["reference_fingerprint"]=reference_fingerprint(work)
+        history["behavior_count"]=len(work.behavior_manifest)
+        history["behavior_fingerprint"]=digest(work.behavior_manifest)
         conn.execute("INSERT INTO userid.analysis_history VALUES(%s,%s,%s,%s)", (work.source_scope,int(work.start_ns),revision,Json(history)))
         conn.execute("DELETE FROM userid.analysis_entities WHERE source_scope=%s AND start_ns=%s",(work.source_scope,int(work.start_ns)))
         if entities:

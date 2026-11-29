@@ -179,7 +179,9 @@ class NativeWeb(WebFixture,unittest.TestCase):
         with self.repo.transaction():
             self.repo._lock(self.scope)
             for n in range(40):
-                clone=deepcopy(f);clone["finding_key"]=digest(["synthetic-page",n]);clone["dimension"]=f["dimension"]+str(n)
+                clone=deepcopy(f);clone["dimension"]=f["dimension"]+str(n)
+                from contracts.userid.validate import finding_key
+                clone["finding_key"]=finding_key(clone)
                 self.db.conn.execute("INSERT INTO userid.findings VALUES(%s,%s,%s,%s,%s,%s,true)",
                     (self.scope,clone["finding_key"],self.at,clone["finding_revision"],digest(clone),Json(clone)))
                 self.db.conn.execute("INSERT INTO userid.finding_history VALUES(%s,%s,%s,%s)",

@@ -145,6 +145,41 @@ class NativeRuntime(unittest.TestCase):
                 self.assertEqual(ingest_step(self.cfg, self.repo, now_ns=T+3*FIVE+60_000_000_000)["status"], "IDLE")
         self.assertEqual(before, self.repo.source_status(self.scope))
 
+    def test_oldest_planned_recheck_applies_late_input_once_after_reconnect_and_reaches_fourth_window(self):
+        now = T+4*FIVE+60_000_000_000
+        for _ in range(4):
+            ingest_step(self.cfg,self.repo,reader_factory=Source,now_ns=now)
+        self.assertEqual(int(self.repo.source_status(self.scope)["next_ns"]),T+3*FIVE)
+        jobs = read(self.cfg.data/"ingest.json")["jobs"]
+        self.assertEqual(jobs[0]["start_ns"],str(T))
+        class Late(Source):
+            def __init__(self,*args,**kwargs):
+                super().__init__(*args,**kwargs)
+                if self.begin==T:self.metadata["count"]=2
+            def records(self):
+                yield from super().records()
+                if self.begin==T:
+                    self.count+=1
+                    yield hit(rid=(T//FIVE) % (2**120),doc="late-input",start=T,message='Input:{"BillID":"synthetic"}')
+        # Read the persisted pre-restart queue through a new config and connection.
+        cfg = Settings.load(self.cfg.path)
+        restarted = Database(self.connection,expected_database=self.connection["dbname"],instance_id="wp02-native-test")
+        self.addCleanup(restarted.close)
+        repo = Repository(restarted)
+        receipt = ingest_step(cfg,repo,reader_factory=Late,now_ns=now)
+        self.assertEqual(receipt["changed_behaviors"],1)
+        rid=f"{(T//FIVE) % (2**120):032x}"
+        self.assertEqual(repo.get_behavior(self.scope,rid)["revision"],2)
+        from userid_product.runtime.workers import capture
+        before = repo.source_status(self.scope)
+        self.assertEqual(capture(cfg,repo,T,reader_factory=Late)["status"],"REPLAY_UNCHANGED")
+        self.assertEqual(repo.source_status(self.scope),before)
+        ingest_step(cfg,repo,reader_factory=Late,now_ns=now)
+        fourth=ingest_step(cfg,repo,reader_factory=Late,now_ns=now)
+        self.assertFalse(fourth["recheck"])
+        self.assertEqual(fourth["window_start_ns"],str(T+3*FIVE))
+        self.assertEqual(repo.get_behavior(self.scope,rid)["revision"],2)
+
     def test_partial_source_has_no_cursor_or_behavior_commit_and_three_attempt_cap(self):
         class Broken(Source):
             def records(self):

@@ -1,19 +1,16 @@
 # Current owner assignment 2026-11-29
 
-WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
-The WP00 contract review includes compatibility with the real WP01 producer.
-WP02 was integrated in PR 94 (c927446), WP03 in PR 95 (d51765d), and WP04
-in PR 96 (39242835). The owner explicitly assigns **WP05 independent runtime,
-installation/recovery and preserved read-only legacy presentation** next.
-Preserve the reviewed detector and web contracts; CR-006 adds only the deployment
-envelope and lifecycle. The manager's independent review continues.
-Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
-then the assigned work package. The UserID rebuild contracts live in
-`contracts/userid/v3/`; schema, semantic validator and examples are one contract.
+WP00 through WP05 were integrated in PRs 91–97; the current base is
+6e4b301d8364485f89bdbf9803ac9753fff51fbc. The owner supplied the independent
+repair review and authorizes continuing the first repair package **R01–R03**:
+live overlap at the publication boundary, collision-free bounded numeric paths,
+and exact analysis input/result validation before ACK. Read the current roadmap,
+MASTER_PLAN_FA and CR-007 in COORDINATION_FA. R04–R17 remain open; do not equate
+this package with AD accuracy or production acceptance.
 
-- WP05 may implement `userid_product/runtime`, bounded source/analysis/web/history
-  scheduling, scoped Tasks, archive presentation, inventory, backup/restore and tests.
-  Test and merge the reviewed result to main under the owner's authorization.
+- Implement and test in an independent branch; publish and merge after passing
+  CI under the existing owner authorization. Keep the schema, validator, synthetic
+  examples and producer/consumer changes together. Preserve legacy runtime bytes.
 - WP06 is not automatically assigned. Actual server cutover follows a concrete,
   reviewed inventory/plan and the existing native/browser/recovery/capacity/restore
   gate below. Build and verify operational commands before asking for that

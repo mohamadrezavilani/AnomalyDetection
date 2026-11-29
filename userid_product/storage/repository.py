@@ -270,7 +270,12 @@ class Repository:
                 if inserted:
                     self.conn.execute("UPDATE userid.sources SET publication_epoch=publication_epoch+1 WHERE source_scope=%s",(source_scope,))
                 return dict(status="LATE_WINDOW_DISCARDED",source_scope=source_scope,next_ns=str(source["next_ns"]),publication_epoch=source["publication_epoch"]+bool(inserted),changed_behaviors=0,late_requests=0)
-            if start < source["next_ns"]-source["overlap_windows"]*FIVE and not history:
+            # Live jobs publish the fresh window before rechecking N predecessors.
+            # next_ns already points *after* that fresh window, so exclude it from
+            # the overlap count. Zero overlap still prohibits backward changes.
+            overlap = source["overlap_windows"]
+            live_cutoff = source["next_ns"]-(overlap+bool(overlap))*FIVE
+            if start < live_cutoff and not history:
                 raise StorageError("OUTSIDE_OVERLAP_REQUIRES_EXPLICIT_HISTORY")
             capture_revision = old_window["capture_revision"]+1 if old_window else 1
             self.conn.execute("""INSERT INTO userid.windows(source_scope,start_ns,end_ns,certificate,document_digest,quarantine,capture_revision,published_at_ns)

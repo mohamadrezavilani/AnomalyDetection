@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
+from types import FunctionType
 import re
 
 from compact_behavior import extract as content
@@ -15,7 +16,7 @@ from compact_behavior.version import verify
 from contracts.userid import CONTRACT_VERSION, FEATURE_VERSION, IDENTITY_POLICY_VERSION
 from contracts.userid.validate import key, validate_record
 from . import EXTRACTOR_VERSION, STATE_VERSION, OBSERVATIONS_VERSION
-from . import identity, source, observations
+from . import identity, source, observations, numeric
 
 PINNED_CONTENT_SHA256 = "1eeea74603931361c41a39679bb654cd164497cae549854f46f6739b1103a752"
 PINNED_ROLE_CATALOG_SHA256 = "05ebff4db5829cc2f72a73e2813dce3002f7afd26793c9efd61947d246005d92"
@@ -45,6 +46,20 @@ def without_session(value):
     return value
 
 
+def _packed_numeric(value, **kwargs):
+    value = without_session(value)
+    return dict(payload.packed(value, **kwargs), userid_numeric_v1=numeric.extract(value))
+
+
+@lru_cache(maxsize=1)
+def _facts_adapter():
+    # Bind only the pure parser's packing dependency. Do not mutate the frozen
+    # module: concurrent Compact requests retain their original implementation.
+    namespace = dict(content.facts.__globals__, packed=_packed_numeric)
+    return FunctionType(content.facts.__code__, namespace, content.facts.__name__,
+                        content.facts.__defaults__, content.facts.__closure__)
+
+
 def fragment(record):
     verify_adapter()
     if (record.get("record_type") != "SourceRecord" or record.get("contract_version") != CONTRACT_VERSION
@@ -67,13 +82,7 @@ def fragment(record):
         data["RequestID"] = rid
         data["message"] = record["message"]
         data["@timestamp"] = content.iso(int(record["event_time_ns"])) if record["event_time_ns"] is not None else None
-    facts = content.facts(row)
-    for direction in ("inputs", "outputs"):
-        for entry in facts[direction]:
-            if entry.get("representation") == "FULL_VALUE_V1":
-                cleaned = without_session(entry["value"])
-                if cleaned != entry["value"]:
-                    entry.update(payload.packed(cleaned, inquiry_input=direction == "inputs"))
+    facts = _facts_adapter()(row)
     return dict(version=STATE_VERSION, extractor_version=EXTRACTOR_VERSION,
                 source_scope=record["source_scope"], request_id=rid,
                 known_at_ns=record["seen_at_ns"], identity=identity.from_record(record), facts=facts,
@@ -163,10 +172,23 @@ def _component(direction, body, facts, complete):
     basis = {"public_api": "PUBLIC_API", "business_parameters": "BUSINESS_SQL",
              "reviewed_same_request_provider": "REVIEWED_PROVIDER",
              "unconfirmed_same_request_provider": "UNCONFIRMED"}.get(f.get(direction + "_basis"), "UNAVAILABLE")
-    snapshot = f.get(direction)
+    snapshot = deepcopy(f.get(direction))
     at = f.get(direction + "_asof_ns")
     flags = dict(f.get(direction + "_feature_eligibility", dict.fromkeys(("targets", "numeric", "shape"), False)))
     limitations = []
+    catalog = None
+    if snapshot:
+        entries, _ = content.selected(facts, direction+"s", body["api"], body["service_key"])
+        typed = numeric.selected(entries)
+        known = typed is not None
+        snapshot["numeric"] = typed["numeric"] if known else {}
+        complete_numeric = known and typed["complete"]
+        reasons = typed["reasons"] if known else ["NUMERIC_PATH_ENCODING_UNAVAILABLE"]
+        snapshot["completeness"]["numeric"] = dict(complete=complete_numeric, reasons=reasons)
+        snapshot["complete"] = all(v["complete"] for v in snapshot["completeness"].values())
+        flags["numeric"] = flags["numeric"] and complete_numeric
+        if known:
+            catalog = dict(version=numeric.VERSION, paths=typed["paths"])
     if snapshot:
         limitations = sorted({str(code).upper() for dimension in snapshot.get("completeness", {}).values()
                               for code in dimension.get("reasons", [])})
@@ -187,6 +209,8 @@ def _component(direction, body, facts, complete):
         status = "PARTIAL"
         limitations.append("CONTENT_NOT_ELIGIBLE")
     data = dict(feature_snapshot=deepcopy(snapshot)) if snapshot else {}
+    if catalog is not None:
+        data["numeric_paths_v1"] = catalog
     # Reviewed subjects and cache provenance remain explicitly versioned facts.
     for name in ("inquiry_subjects_v1", "postal_contacts", "postal_cache_returned_at_ns"):
         if direction == "input" and name == "inquiry_subjects_v1" or direction == "output" and name != "inquiry_subjects_v1":
