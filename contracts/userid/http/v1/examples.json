@@ -1,0 +1,638 @@
+{
+  "status": {
+    "api_version": "p24-userid-http-1",
+    "kind": "status",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "source_epoch": 1,
+      "read_epoch": "1",
+      "expected_model_version": "userid-ad-1",
+      "latest": null
+    },
+    "next_cursor": null
+  },
+  "case_list": {
+    "api_version": "p24-userid-http-1",
+    "kind": "case_list",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "items": [
+        {
+          "case_key": "7989f78b045636edb81e9ace8e4e3a86761bb6b9c1d2e5112b6933586ba0fb54",
+          "window_start_ns": "1795851000000000000",
+          "window_end_ns": "1795851300000000000",
+          "entity_type": "ACTOR",
+          "entity_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+          "identity": {
+            "status": "VALID",
+            "kind": "UNDETERMINED",
+            "user_id": "9007199254740993",
+            "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f"
+          },
+          "services": [
+            "Services.v1/WaterBills"
+          ],
+          "finding_count": 1,
+          "current_count": 0,
+          "state": "ARCHIVED",
+          "preview": {
+            "method": "actor_rate",
+            "observed": 1,
+            "threshold": null,
+            "reason_code": "REFERENCE_WARMUP",
+            "service_key": "Services.v1/WaterBills",
+            "dimension": null,
+            "details": {
+              "policy_version": "userid-detectors-1",
+              "metric": "request_count",
+              "unit": "requests",
+              "reference_mode": "UNAVAILABLE",
+              "horizon_windows": 1,
+              "coverage_total": 1,
+              "coverage_eligible": 1,
+              "lower_is_anomalous": false,
+              "baseline_median": null,
+              "baseline_mad": null,
+              "score_kind": "ROBUST_UPPER_TAIL",
+              "limitations": []
+            }
+          },
+          "freshness": "FRESH",
+          "analysis_revision": 1,
+          "model_version": "userid-ad-1"
+        }
+      ],
+      "filters": {
+        "date": "2026-11-28",
+        "days": 1,
+        "start_ns": "1795811400000000000",
+        "end_ns": "1795897800000000000",
+        "user_id": "",
+        "actor_key": "",
+        "service": "",
+        "state": "OPEN"
+      }
+    },
+    "next_cursor": null
+  },
+  "case_detail": {
+    "api_version": "p24-userid-http-1",
+    "kind": "case_detail",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "case": {
+        "record_type": "CaseView",
+        "contract_version": "p24-userid-3",
+        "source_scope": "p24:synthetic:http",
+        "case_key": "7989f78b045636edb81e9ace8e4e3a86761bb6b9c1d2e5112b6933586ba0fb54",
+        "revision": 1,
+        "state": "ARCHIVED",
+        "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+        "title": "Synthetic contract example",
+        "explanation": "Transport example only; reference data is insufficient.",
+        "findings": [
+          {
+            "record_type": "AnalysisResult",
+            "contract_version": "p24-userid-3",
+            "source_scope": "p24:synthetic:http",
+            "finding_key": "9628757a3529fd7587496c021dae6a9064df95b44a8d6326bfaec165deb3c02e",
+            "finding_revision": 1,
+            "method": "actor_rate",
+            "model_version": "userid-ad-1",
+            "identity_policy_version": "userid-identity-2",
+            "feature_version": "userid-features-3",
+            "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+            "service_key": "Services.v1/WaterBills",
+            "window_start_ns": "1795851000000000000",
+            "window_end_ns": "1795851300000000000",
+            "status": "INSUFFICIENT_DATA",
+            "observed": 1,
+            "threshold": null,
+            "reason_code": "REFERENCE_WARMUP",
+            "reference": {
+              "basis": "UNAVAILABLE",
+              "cutoff_ns": "1795851000000000000",
+              "windows": 0,
+              "samples": 0,
+              "fingerprint": null,
+              "identity_policy_version": "userid-identity-2",
+              "feature_version": "userid-features-3",
+              "model_version": "userid-ad-1"
+            },
+            "witnesses": [
+              {
+                "behavior_key": "b04019bb6de08d4123d4b382757afd73ef223166843d74ee1e40cc732c3f86fd",
+                "behavior_revision": 1
+              }
+            ],
+            "entity_type": "ACTOR",
+            "entity_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+            "dimension": null,
+            "source_epoch": 1,
+            "reference_epoch": 0,
+            "source_window_revision": 1,
+            "analyzed_at_ns": "1795851300000000000",
+            "details": {
+              "policy_version": "userid-detectors-1",
+              "metric": "request_count",
+              "unit": "requests",
+              "reference_mode": "UNAVAILABLE",
+              "horizon_windows": 1,
+              "coverage_total": 1,
+              "coverage_eligible": 1,
+              "lower_is_anomalous": false,
+              "baseline_median": null,
+              "baseline_mad": null,
+              "score_kind": "ROBUST_UPPER_TAIL",
+              "limitations": []
+            }
+          }
+        ],
+        "feedback": []
+      },
+      "summary": {
+        "case_key": "7989f78b045636edb81e9ace8e4e3a86761bb6b9c1d2e5112b6933586ba0fb54",
+        "window_start_ns": "1795851000000000000",
+        "window_end_ns": "1795851300000000000",
+        "entity_type": "ACTOR",
+        "entity_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+        "identity": {
+          "status": "VALID",
+          "kind": "UNDETERMINED",
+          "user_id": "9007199254740993",
+          "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f"
+        },
+        "services": [
+          "Services.v1/WaterBills"
+        ],
+        "finding_count": 1,
+        "current_count": 0,
+        "state": "ARCHIVED",
+        "preview": {
+          "method": "actor_rate",
+          "observed": 1,
+          "threshold": null,
+          "reason_code": "REFERENCE_WARMUP",
+          "service_key": "Services.v1/WaterBills",
+          "dimension": null,
+          "details": {
+            "policy_version": "userid-detectors-1",
+            "metric": "request_count",
+            "unit": "requests",
+            "reference_mode": "UNAVAILABLE",
+            "horizon_windows": 1,
+            "coverage_total": 1,
+            "coverage_eligible": 1,
+            "lower_is_anomalous": false,
+            "baseline_median": null,
+            "baseline_mad": null,
+            "score_kind": "ROBUST_UPPER_TAIL",
+            "limitations": []
+          }
+        },
+        "freshness": "FRESH",
+        "analysis_revision": 1,
+        "model_version": "userid-ad-1"
+      },
+      "core_truncated": false,
+      "findings": [
+        {
+          "finding": {
+            "record_type": "AnalysisResult",
+            "contract_version": "p24-userid-3",
+            "source_scope": "p24:synthetic:http",
+            "finding_key": "9628757a3529fd7587496c021dae6a9064df95b44a8d6326bfaec165deb3c02e",
+            "finding_revision": 1,
+            "method": "actor_rate",
+            "model_version": "userid-ad-1",
+            "identity_policy_version": "userid-identity-2",
+            "feature_version": "userid-features-3",
+            "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+            "service_key": "Services.v1/WaterBills",
+            "window_start_ns": "1795851000000000000",
+            "window_end_ns": "1795851300000000000",
+            "status": "INSUFFICIENT_DATA",
+            "observed": 1,
+            "threshold": null,
+            "reason_code": "REFERENCE_WARMUP",
+            "reference": {
+              "basis": "UNAVAILABLE",
+              "cutoff_ns": "1795851000000000000",
+              "windows": 0,
+              "samples": 0,
+              "fingerprint": null,
+              "identity_policy_version": "userid-identity-2",
+              "feature_version": "userid-features-3",
+              "model_version": "userid-ad-1"
+            },
+            "witnesses": [
+              {
+                "behavior_key": "b04019bb6de08d4123d4b382757afd73ef223166843d74ee1e40cc732c3f86fd",
+                "behavior_revision": 1
+              }
+            ],
+            "entity_type": "ACTOR",
+            "entity_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+            "dimension": null,
+            "source_epoch": 1,
+            "reference_epoch": 0,
+            "source_window_revision": 1,
+            "analyzed_at_ns": "1795851300000000000",
+            "details": {
+              "policy_version": "userid-detectors-1",
+              "metric": "request_count",
+              "unit": "requests",
+              "reference_mode": "UNAVAILABLE",
+              "horizon_windows": 1,
+              "coverage_total": 1,
+              "coverage_eligible": 1,
+              "lower_is_anomalous": false,
+              "baseline_median": null,
+              "baseline_mad": null,
+              "score_kind": "ROBUST_UPPER_TAIL",
+              "limitations": []
+            }
+          },
+          "is_current": true,
+          "latest_feedback": null
+        }
+      ]
+    },
+    "next_cursor": null
+  },
+  "behavior": {
+    "api_version": "p24-userid-http-1",
+    "kind": "behavior",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "behavior": {
+        "record_type": "Behavior",
+        "contract_version": "p24-userid-3",
+        "source_scope": "p24:synthetic:http",
+        "request_id": "11111111111141118111111111111111",
+        "behavior_key": "b04019bb6de08d4123d4b382757afd73ef223166843d74ee1e40cc732c3f86fd",
+        "revision": 1,
+        "identity": {
+          "identity_policy_version": "userid-identity-2",
+          "status": "VALID",
+          "kind": "UNDETERMINED",
+          "user_id": "9007199254740993",
+          "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+          "candidate_user_ids": [
+            "9007199254740993"
+          ],
+          "identity_as_of_ns": "1795851000000000000",
+          "missing_observed": false,
+          "invalid_reasons": [],
+          "evidence": [
+            {
+              "source": "LOG_METADATA",
+              "document_key": "652ae9880c3b539b0a2a6c21b1b437a10f466756a7c4546460d48642a7462a72",
+              "field": "_source.UserID",
+              "event_time_ns": "1795851000000000000",
+              "seen_at_ns": "1795851000000000000",
+              "observed_user_id": "9007199254740993",
+              "request_key": "1115dcd28911406d8a70f2819e710be629c90f1745260d6d084a1ff96cd42d0e"
+            }
+          ],
+          "kind_evidence": []
+        },
+        "api": "Services.v1/WaterBills",
+        "service_key": "Services.v1/WaterBills",
+        "operation_role": "business",
+        "state": "COMPLETE",
+        "occurred_at_ns": "1795851000000000000",
+        "known_at_ns": "1795851000000000000",
+        "result": {
+          "api_code": "G00000",
+          "api_name": "successful",
+          "api_outcome": "REPORTED_SUCCESS",
+          "business_state": "UNKNOWN",
+          "financial_state": "OUT_OF_SCOPE"
+        },
+        "features": {
+          "record_type": "FeatureSet",
+          "contract_version": "p24-userid-3",
+          "feature_version": "userid-features-3",
+          "identity_policy_version": "userid-identity-2",
+          "actor_eligible": true,
+          "account_eligible": false,
+          "service_eligible": true,
+          "result_eligible": true,
+          "input": {
+            "status": "AVAILABLE",
+            "basis": "PUBLIC_API",
+            "observed_at_ns": "1795851000000000000",
+            "eligibility": {
+              "targets": true,
+              "numeric": true,
+              "shape": true
+            },
+            "limitations": [],
+            "data": {
+              "feature_snapshot": {
+                "targets": {},
+                "numeric": {},
+                "shape_hash": "f3473d283f95c81e649acad0d362280ead0d59d619d6ceb6cf3c536671a119f4",
+                "completeness": {
+                  "targets": {
+                    "complete": true,
+                    "reasons": []
+                  },
+                  "numeric": {
+                    "complete": true,
+                    "reasons": []
+                  },
+                  "shape": {
+                    "complete": true,
+                    "reasons": []
+                  }
+                },
+                "complete": true,
+                "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+                "visited_nodes": 3
+              },
+              "inquiry_subjects_v1": {
+                "WaterBillID": "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
+              }
+            }
+          },
+          "output": {
+            "status": "MISSING",
+            "basis": "UNAVAILABLE",
+            "observed_at_ns": null,
+            "eligibility": {
+              "targets": false,
+              "numeric": false,
+              "shape": false
+            },
+            "limitations": [],
+            "data": {}
+          }
+        },
+        "quality": [
+          "IDENTITY_KIND_UNDETERMINED",
+          "OUTPUT_UNAVAILABLE"
+        ],
+        "observations": {
+          "version": "userid-observations-2",
+          "service_binding": "PUBLIC_OPERATION",
+          "request_context": {
+            "version": "userid-request-context-1",
+            "limited": [],
+            "values": {
+              "http_method": [
+                {
+                  "value": "POST",
+                  "sources": [
+                    "public_http_completion"
+                  ],
+                  "first_ns": "1795851000000000000",
+                  "undated": false
+                }
+              ]
+            }
+          },
+          "attempt": null,
+          "timing": {
+            "reported_duration_ms": null,
+            "first_evidence_ns": "1795851000000000000",
+            "last_evidence_ns": "1795851000000000000"
+          },
+          "trace": {
+            "limited": false,
+            "entries": []
+          },
+          "business": {
+            "status": "UNAVAILABLE",
+            "provider": null,
+            "code": null,
+            "reported_class": null,
+            "observed_at_ns": null,
+            "catalog_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      },
+      "current_revision": 1,
+      "matches_current": true
+    },
+    "next_cursor": null
+  },
+  "witnesses": {
+    "api_version": "p24-userid-http-1",
+    "kind": "witnesses",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "case_key": "7989f78b045636edb81e9ace8e4e3a86761bb6b9c1d2e5112b6933586ba0fb54",
+      "finding_key": "9628757a3529fd7587496c021dae6a9064df95b44a8d6326bfaec165deb3c02e",
+      "finding_revision": 1,
+      "items": [
+        {
+          "behavior_key": "b04019bb6de08d4123d4b382757afd73ef223166843d74ee1e40cc732c3f86fd",
+          "pinned_revision": 1,
+          "current_revision": 1,
+          "availability": "AVAILABLE",
+          "applicability": "MATCHES_SIGNAL",
+          "reason": "PINNED_EVIDENCE",
+          "pinned": {
+            "record_type": "Behavior",
+            "contract_version": "p24-userid-3",
+            "source_scope": "p24:synthetic:http",
+            "request_id": "11111111111141118111111111111111",
+            "behavior_key": "b04019bb6de08d4123d4b382757afd73ef223166843d74ee1e40cc732c3f86fd",
+            "revision": 1,
+            "identity": {
+              "identity_policy_version": "userid-identity-2",
+              "status": "VALID",
+              "kind": "UNDETERMINED",
+              "user_id": "9007199254740993",
+              "actor_key": "3b04af5c64176b5485860c656fa79fca3c47958fe0ac414651168d1fc64e342f",
+              "candidate_user_ids": [
+                "9007199254740993"
+              ],
+              "identity_as_of_ns": "1795851000000000000",
+              "missing_observed": false,
+              "invalid_reasons": [],
+              "evidence": [
+                {
+                  "source": "LOG_METADATA",
+                  "document_key": "652ae9880c3b539b0a2a6c21b1b437a10f466756a7c4546460d48642a7462a72",
+                  "field": "_source.UserID",
+                  "event_time_ns": "1795851000000000000",
+                  "seen_at_ns": "1795851000000000000",
+                  "observed_user_id": "9007199254740993",
+                  "request_key": "1115dcd28911406d8a70f2819e710be629c90f1745260d6d084a1ff96cd42d0e"
+                }
+              ],
+              "kind_evidence": []
+            },
+            "api": "Services.v1/WaterBills",
+            "service_key": "Services.v1/WaterBills",
+            "operation_role": "business",
+            "state": "COMPLETE",
+            "occurred_at_ns": "1795851000000000000",
+            "known_at_ns": "1795851000000000000",
+            "result": {
+              "api_code": "G00000",
+              "api_name": "successful",
+              "api_outcome": "REPORTED_SUCCESS",
+              "business_state": "UNKNOWN",
+              "financial_state": "OUT_OF_SCOPE"
+            },
+            "features": {
+              "record_type": "FeatureSet",
+              "contract_version": "p24-userid-3",
+              "feature_version": "userid-features-3",
+              "identity_policy_version": "userid-identity-2",
+              "actor_eligible": true,
+              "account_eligible": false,
+              "service_eligible": true,
+              "result_eligible": true,
+              "input": {
+                "status": "AVAILABLE",
+                "basis": "PUBLIC_API",
+                "observed_at_ns": "1795851000000000000",
+                "eligibility": {
+                  "targets": true,
+                  "numeric": true,
+                  "shape": true
+                },
+                "limitations": [],
+                "data": {
+                  "feature_snapshot": {
+                    "targets": {},
+                    "numeric": {},
+                    "shape_hash": "f3473d283f95c81e649acad0d362280ead0d59d619d6ceb6cf3c536671a119f4",
+                    "completeness": {
+                      "targets": {
+                        "complete": true,
+                        "reasons": []
+                      },
+                      "numeric": {
+                        "complete": true,
+                        "reasons": []
+                      },
+                      "shape": {
+                        "complete": true,
+                        "reasons": []
+                      }
+                    },
+                    "complete": true,
+                    "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+                    "visited_nodes": 3
+                  },
+                  "inquiry_subjects_v1": {
+                    "WaterBillID": "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
+                  }
+                }
+              },
+              "output": {
+                "status": "MISSING",
+                "basis": "UNAVAILABLE",
+                "observed_at_ns": null,
+                "eligibility": {
+                  "targets": false,
+                  "numeric": false,
+                  "shape": false
+                },
+                "limitations": [],
+                "data": {}
+              }
+            },
+            "quality": [
+              "IDENTITY_KIND_UNDETERMINED",
+              "OUTPUT_UNAVAILABLE"
+            ],
+            "observations": {
+              "version": "userid-observations-2",
+              "service_binding": "PUBLIC_OPERATION",
+              "request_context": {
+                "version": "userid-request-context-1",
+                "limited": [],
+                "values": {
+                  "http_method": [
+                    {
+                      "value": "POST",
+                      "sources": [
+                        "public_http_completion"
+                      ],
+                      "first_ns": "1795851000000000000",
+                      "undated": false
+                    }
+                  ]
+                }
+              },
+              "attempt": null,
+              "timing": {
+                "reported_duration_ms": null,
+                "first_evidence_ns": "1795851000000000000",
+                "last_evidence_ns": "1795851000000000000"
+              },
+              "trace": {
+                "limited": false,
+                "entries": []
+              },
+              "business": {
+                "status": "UNAVAILABLE",
+                "provider": null,
+                "code": null,
+                "reported_class": null,
+                "observed_at_ns": null,
+                "catalog_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          },
+          "subjects": []
+        }
+      ],
+      "total_witnesses": 1
+    },
+    "next_cursor": null
+  },
+  "feedback_log": {
+    "api_version": "p24-userid-http-1",
+    "kind": "feedback_log",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "items": []
+    },
+    "next_cursor": null
+  },
+  "feedback": {
+    "api_version": "p24-userid-http-1",
+    "kind": "feedback",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "feedback_id": "1",
+      "case_key": "7989f78b045636edb81e9ace8e4e3a86761bb6b9c1d2e5112b6933586ba0fb54",
+      "replayed": false
+    },
+    "next_cursor": null
+  },
+  "error": {
+    "api_version": "p24-userid-http-1",
+    "kind": "error",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "code": "SYNTHETIC_EXAMPLE",
+      "reference": "1234abcd",
+      "message": "نمونهٔ مصنوعی"
+    },
+    "next_cursor": null
+  },
+  "review_context": {
+    "api_version": "p24-userid-http-1",
+    "kind": "review_context",
+    "source_scope": "p24:synthetic:http",
+    "data": {
+      "csrf_token": "sssssssssssssssssssssssssssssssssssssssssss",
+      "reviewer": "synthetic-operator",
+      "verdicts": [
+        "CONFIRMED",
+        "DISMISSED",
+        "NEEDS_REVIEW"
+      ]
+    },
+    "next_cursor": null
+  }
+}

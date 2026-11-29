@@ -68,7 +68,7 @@ class PostgreSQLStorage(unittest.TestCase):
             cursor += FIVE
 
     def test_migration_is_repeatable_and_instance_guard_is_fail_closed(self):
-        self.assertEqual(self.db.migrate()["migrations"],[1,2])
+        self.assertEqual(self.db.migrate()["migrations"],[1,2,3])
         with self.assertRaisesRegex(StorageError,"INSTANCE_OR_CONTRACT"):
             self.open(instance="another-instance")
 
@@ -367,7 +367,7 @@ class PostgreSQLStorage(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"migration-injected"):
                 db.migrate(fault=fail)
             self.assertIsNone(db.conn.execute("SELECT to_regclass('userid.instance') AS t").fetchone()["t"])
-            self.assertEqual(db.migrate()["migrations"],[1,2])
+            self.assertEqual(db.migrate()["migrations"],[1,2,3])
         finally:
             db.close()
 
@@ -391,7 +391,7 @@ class PostgreSQLStorage(unittest.TestCase):
             finally:
                 db.close()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2],[1,2]])
+            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2,3],[1,2,3]])
 
     def test_evaluated_actor_finding_cannot_claim_another_user(self):
         self.publish([hit()])

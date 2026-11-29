@@ -257,6 +257,9 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
                 raise StorageError("FINDING_KEY_WINDOW_COLLISION")
             conn.execute("INSERT INTO userid.finding_history VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING",(work.source_scope,value["finding_key"],finding_revision,Json(value)))
         repository._fault(fault,"after_findings")
+        from userid_product.read_model import project_window
+        project_window(conn,work.source_scope,int(work.start_ns),revision)
+        repository._fault(fault,"after_case_projection")
         if summary_changed:
             repository._invalidate(work.source_scope,{int(work.start_ns)},reference_only=True)
             conn.execute("UPDATE userid.sources SET reference_epoch=reference_epoch+1 WHERE source_scope=%s",(work.source_scope,))
