@@ -88,6 +88,44 @@ class PostgreSQLStorage(unittest.TestCase):
         self.assertEqual(self.repo.source_status(self.scope)["next_ns"],str(T+FIVE))
         self.assertEqual(b["revision"],1)
 
+    def test_analysis_rejects_removed_replaced_and_nested_mutated_behavior_inputs(self):
+        from userid_product.storage.analysis import behavior_manifest
+        self.publish([hit(),hit(rid=2,doc="second")])
+        original = self.snapshot()
+        replacements = [replace(original,behaviors=original.behaviors[:1]),
+                        replace(original,behaviors=(original.behaviors[0],original.behaviors[0]))]
+        changed = deepcopy(original.behaviors)
+        changed[0]["result"]["api_code"] = "G00001"
+        replacements.append(replace(original,behaviors=changed))
+        replacements.append(replace(original,behaviors=changed,behavior_manifest=behavior_manifest(changed)))
+        for supplied in replacements:
+            with self.assertRaisesRegex(StorageError,"ANALYSIS_BEHAVIOR_SNAPSHOT_MUTATED"):
+                self.repo.commit_analysis(supplied,{},[])
+            self.assertIsNotNone(self.repo.select_work(self.scope))
+            self.assertIsNone(self.db.conn.execute("SELECT 1 FROM userid.analysis_history WHERE source_scope=%s",(self.scope,)).fetchone())
+        receipt = self.repo.commit_analysis(original,{},[])
+        self.assertEqual(receipt["status"],"ANALYSIS_COMMITTED")
+        history = self.db.conn.execute("SELECT body FROM userid.analysis_history WHERE source_scope=%s",(self.scope,)).fetchone()["body"]
+        self.assertEqual(history["behavior_count"],2)
+
+    def test_analysis_rejects_forged_certificate_and_semantically_invalid_result_without_ack(self):
+        from contracts.userid.validate import ContractViolation, finding_key
+        self.publish([hit()])
+        original = self.snapshot()
+        certificate = deepcopy(original.source_window);certificate["complete"]=False
+        with self.assertRaisesRegex(StorageError,"ANALYSIS_SOURCE_CERTIFICATE_MUTATED"):
+            self.repo.commit_analysis(replace(original,source_window=certificate),{},[])
+        for field in ("key","time","coverage"):
+            value = finding(original)
+            if field=="key":value["finding_key"]="0"*64
+            elif field=="time":
+                value["window_start_ns"]=str(int(value["window_start_ns"])+1)
+                value["finding_key"]=finding_key(value)
+            else:value["details"]["coverage_eligible"]=value["details"]["coverage_total"]+1
+            with self.assertRaises(ContractViolation):self.repo.commit_analysis(original,{},[value])
+            self.assertIsNotNone(self.repo.select_work(self.scope))
+        self.assertEqual(self.repo.commit_analysis(original,{},[finding(original)])["status"],"ANALYSIS_COMMITTED")
+
     def test_identical_replay_changes_neither_cursor_epoch_nor_history(self):
         self.publish([hit()])
         before = self.repo.source_status(self.scope)
@@ -263,7 +301,7 @@ class PostgreSQLStorage(unittest.TestCase):
         second = self.snapshot(T+FIVE)
         self.assertEqual(second.references[0]["status"],"AVAILABLE")
         self.assertTrue(all(int(r["start_ns"])<int(second.start_ns) for r in second.references))
-        self.repo.commit_analysis(second,{"requests":1},[finding(second,key="c"*64,status="ANOMALY")])
+        self.repo.commit_analysis(second,{"requests":1},[finding(second,status="ANOMALY")])
         self.assertIsNone(self.repo.select_work(self.scope))
 
     def test_source_change_rejects_analysis_and_leaves_dirty_unacked(self):
@@ -311,7 +349,7 @@ class PostgreSQLStorage(unittest.TestCase):
         self.publish([hit()])
         work = self.snapshot()
         self.repo.commit_analysis(work,{},[finding(work)])
-        feedback = self.repo.add_feedback(self.scope,"b"*64,1,"CONFIRMED","fixture",reviewer="test-operator")
+        feedback = self.repo.add_feedback(self.scope,finding(work)["finding_key"],1,"CONFIRMED","fixture",reviewer="test-operator")
         self.repo.request_reanalysis(self.scope,str(T))
         fresh = self.snapshot()
         self.repo.commit_analysis(fresh,{},[finding(fresh,observed=2)])
@@ -342,6 +380,8 @@ class PostgreSQLStorage(unittest.TestCase):
                        lambda r:r["witnesses"][0].update(behavior_revision=99)):
             result = finding(work)
             mutate(result)
+            from contracts.userid.validate import finding_key
+            result["finding_key"] = finding_key(result)
             with self.assertRaises(StorageError):
                 self.repo.commit_analysis(work,{},[result])
         with self.assertRaisesRegex(StorageError,"REFERENCE_NOT_IN_CAUSAL"):
@@ -398,8 +438,10 @@ class PostgreSQLStorage(unittest.TestCase):
         self.repo.commit_analysis(self.snapshot(),{"requests":1},[])
         self.publish([hit(rid=2,doc="next",start=T+FIVE)],start=T+FIVE)
         work = self.snapshot(T+FIVE)
-        result = finding(work,key="c"*64,status="ANOMALY")
+        result = finding(work,status="ANOMALY")
         result.update(actor_key="d"*64,entity_key="d"*64)
+        from contracts.userid.validate import finding_key
+        result["finding_key"] = finding_key(result)
         with self.assertRaisesRegex(StorageError,"ACTOR_ATTRIBUTION_INVALID"):
             self.repo.commit_analysis(work,{},[result])
 

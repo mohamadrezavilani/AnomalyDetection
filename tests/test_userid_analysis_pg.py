@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 import os
+import json
 import unittest
 import uuid
 
@@ -68,6 +69,24 @@ class NativeAnalysis(unittest.TestCase):
         finding=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND is_current",(self.scope,)).fetchone()["body"]
         self.assertEqual(finding["observed"],30);self.assertEqual(finding["reference"]["windows"],12)
         self.assertEqual(finding["details"]["reference_mode"],"PERSONAL")
+
+    def test_typed_numeric_long_paths_commit_and_next_window_is_analyzed(self):
+        for index,length in enumerate((160,161)):
+            at=T+index*FIVE
+            payload={"x"*length:20,"a.b":30,"a":{"b":70}}
+            self.publish([hit(rid=index+1,doc=f"root-{index}",start=at),
+                hit(rid=index+1,doc=f"output-{index}",start=at,message="Output:"+json.dumps(payload))],start=at)
+            receipt=run_one(self.repo,self.scope)
+            self.assertEqual(receipt["status"],"ANALYSIS_COMMITTED")
+            self.assertEqual(sum(receipt["health"]["response_numeric"].values()),3)
+        self.assertIsNone(self.repo.select_work(self.scope))
+        rows=self.db.conn.execute("SELECT start_ns,body FROM userid.analysis_entities WHERE source_scope=%s AND entity_id LIKE 'SERVICE:%%' ORDER BY start_ns",(self.scope,)).fetchall()
+        self.assertEqual(len(rows),2)
+        for row in rows:
+            stats=row["body"]["numeric"]
+            displays={v["display"]:stats[k]["sum"]/stats[k]["count"] for k,v in row["body"]["numeric_paths_v1"].items()}
+            self.assertEqual(displays['$["a.b"]'],30)
+            self.assertEqual(displays['$["a"]["b"]'],70)
 
     def test_late_identity_conflict_retracts_actor_alert_and_preserves_feedback_and_summary_pin(self):
         self.warm();at=T+12*FIVE;rows=self.rows(30,start=at,unique=True,first=2000);self.publish(rows,start=at)

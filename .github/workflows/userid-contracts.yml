@@ -9,6 +9,7 @@ on:
       - 'docs/userid/**'
       - 'tests/test_userid_contracts.py'
       - 'tests/test_userid_extraction.py'
+      - 'tests/test_userid_repairs.py'
       - 'tests/test_userid_storage_contracts.py'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
@@ -27,6 +28,7 @@ on:
       - 'docs/userid/**'
       - 'tests/test_userid_contracts.py'
       - 'tests/test_userid_extraction.py'
+      - 'tests/test_userid_repairs.py'
       - 'tests/test_userid_storage_contracts.py'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
@@ -50,7 +52,7 @@ jobs:
       - name: Install isolated conformance and legacy regression dependencies
         run: python -m pip install -r requirements-userid.txt -r requirements-compact.txt
       - name: Validate contract examples and invariants
-        run: python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts tests.test_userid_analysis tests.test_userid_web
+        run: python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts tests.test_userid_analysis tests.test_userid_web tests.test_userid_repairs
       - name: Validate documented example command
         run: python -B -m contracts.userid.validate
       - name: Check preserved legacy extraction and content behavior

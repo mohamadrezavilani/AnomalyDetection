@@ -1,0 +1,170 @@
+{
+  "literal_and_nested": {
+    "status": "AVAILABLE",
+    "basis": "PUBLIC_API",
+    "observed_at_ns": "1795859410123456789",
+    "eligibility": {
+      "targets": true,
+      "numeric": true,
+      "shape": true
+    },
+    "limitations": [],
+    "data": {
+      "feature_snapshot": {
+        "targets": {},
+        "numeric": {
+          "np1:03d859879076b9528ad80bc251248c635f6a033f48d8599ff09abcd7d49c5718": {
+            "count": 2,
+            "min": 40,
+            "max": 60,
+            "sum": 100.0,
+            "mean": 50.0,
+            "values_hash": "8171b94e6dea9c75420351a52335b7f0ebde4110ae3f91b06dab6c87aedb1ac9"
+          },
+          "np1:19766bb8fd8b7e2639fa3afa9d13fbfcb9f122cbd17a2a652ffd16fef653901e": {
+            "count": 1,
+            "min": 20,
+            "max": 20,
+            "sum": 20.0,
+            "mean": 20.0,
+            "values_hash": "49e165525ebdb26f765e7bbab7689c4772a55771dd3ce3b1786d75188895cf03"
+          },
+          "np1:2bdc7857ea22c7972b3666e560e5408d63f6d94405fc2dbbb73ef54e2ad54fde": {
+            "count": 1,
+            "min": 70,
+            "max": 70,
+            "sum": 70.0,
+            "mean": 70.0,
+            "values_hash": "9a3616dcd8bba762f4b0414e0e4a3e7f5c71fbc56d43b6f2701d55d05b100d20"
+          },
+          "np1:e2f89ef99c41bb4e9a71e5280e767473f884569936b994ff5afecc83569c6028": {
+            "count": 1,
+            "min": 30,
+            "max": 30,
+            "sum": 30.0,
+            "mean": 30.0,
+            "values_hash": "5436cc4750cf070868dc8194674f290f21aa7d184577bb0b5b694093da216ecd"
+          }
+        },
+        "shape_hash": "6c971801bded302a3055d580d5e9e61eebc55f723ce5983f610f08f1393d64ab",
+        "completeness": {
+          "targets": {
+            "complete": true,
+            "reasons": []
+          },
+          "numeric": {
+            "complete": true,
+            "reasons": []
+          },
+          "shape": {
+            "complete": true,
+            "reasons": []
+          }
+        },
+        "complete": true,
+        "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+        "visited_nodes": 8
+      },
+      "numeric_paths_v1": {
+        "version": "userid-numeric-paths-1",
+        "paths": {
+          "np1:03d859879076b9528ad80bc251248c635f6a033f48d8599ff09abcd7d49c5718": {
+            "segments": [
+              {
+                "key": "items"
+              },
+              {
+                "array": true
+              }
+            ],
+            "display": "$[\"items\"][*]"
+          },
+          "np1:19766bb8fd8b7e2639fa3afa9d13fbfcb9f122cbd17a2a652ffd16fef653901e": {
+            "segments": [
+              {
+                "key": "items[]"
+              }
+            ],
+            "display": "$[\"items[]\"]"
+          },
+          "np1:2bdc7857ea22c7972b3666e560e5408d63f6d94405fc2dbbb73ef54e2ad54fde": {
+            "segments": [
+              {
+                "key": "a"
+              },
+              {
+                "key": "b"
+              }
+            ],
+            "display": "$[\"a\"][\"b\"]"
+          },
+          "np1:e2f89ef99c41bb4e9a71e5280e767473f884569936b994ff5afecc83569c6028": {
+            "segments": [
+              {
+                "key": "a.b"
+              }
+            ],
+            "display": "$[\"a.b\"]"
+          }
+        }
+      }
+    }
+  },
+  "long_field": {
+    "status": "AVAILABLE",
+    "basis": "PUBLIC_API",
+    "observed_at_ns": "1795859410123456789",
+    "eligibility": {
+      "targets": true,
+      "numeric": true,
+      "shape": true
+    },
+    "limitations": [],
+    "data": {
+      "feature_snapshot": {
+        "targets": {},
+        "numeric": {
+          "np1:5d77705a0d01e7e87b87cfb7e3073ec8b699c59ae33089e1e353a5f4531f293a": {
+            "count": 1,
+            "min": 30,
+            "max": 30,
+            "sum": 30.0,
+            "mean": 30.0,
+            "values_hash": "5436cc4750cf070868dc8194674f290f21aa7d184577bb0b5b694093da216ecd"
+          }
+        },
+        "shape_hash": "c3b86ebfb08459bcbdcdd0677ae301e34ecfac78856bf48c4d9f39baced516c3",
+        "completeness": {
+          "targets": {
+            "complete": true,
+            "reasons": []
+          },
+          "numeric": {
+            "complete": true,
+            "reasons": []
+          },
+          "shape": {
+            "complete": true,
+            "reasons": []
+          }
+        },
+        "complete": true,
+        "array_contract": "TYPED_TARGET_MULTISET_NUMERIC_SUMMARY_AND_MULTISET_HASH",
+        "visited_nodes": 2
+      },
+      "numeric_paths_v1": {
+        "version": "userid-numeric-paths-1",
+        "paths": {
+          "np1:5d77705a0d01e7e87b87cfb7e3073ec8b699c59ae33089e1e353a5f4531f293a": {
+            "segments": [
+              {
+                "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            ],
+            "display": "$[\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"]"
+          }
+        }
+      }
+    }
+  }
+}

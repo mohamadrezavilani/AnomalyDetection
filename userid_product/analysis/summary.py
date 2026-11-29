@@ -10,6 +10,7 @@ import math
 from compact_behavior.extract import digest
 from compact_behavior.inquiry import ROUTES
 from userid_product.storage.protocol import FIVE
+from userid_product.numeric import valid_catalog
 from .policy import SUMMARY_VERSION
 from .statistics import vector, timing
 
@@ -43,7 +44,7 @@ def component(body,direction,axis,cutoff):
 
 def _row(kind,key):
     return dict(kind=kind,key=key,count=0,services={},times=[],events=[],ips=[],ip_covered=0,
-        actors=[],identity_covered=0,codes={},code_covered=0,shapes={},shape_covered=0,numeric={},
+        actors=[],identity_covered=0,codes={},code_covered=0,shapes={},shape_covered=0,numeric={},numeric_paths_v1={},
         latency=dict(sum=0.,count=0),span=dict(sum=0.,count=0),business={},business_covered=0,workflows={},workflow_covered=0,
         targets={},shared_targets={},attempts={},attempt_times={},attempt_groups={},limited=[],timing=None,sequence={},witnesses=[])
 
@@ -124,11 +125,20 @@ def build(work,policy):
             if output and component(body,"output","shape",end) and output.get("shape_hash"):
                 row["shape_covered"]+=1;_inc(row,"shapes",output["shape_hash"])
             if output and component(body,"output","numeric",end):
+                catalog=features["output"]["data"].get("numeric_paths_v1")
+                if not valid_catalog(catalog,output["numeric"]):
+                    _limited(row,"numeric")
+                    catalog=None
                 for path,value in output["numeric"].items():
+                    if catalog is None:continue
                     if len(row["numeric"])>=128 and path not in row["numeric"]:
                         _limited(row,"numeric");continue
                     stat=row["numeric"].setdefault(path,dict(sum=0.,count=0))
-                    stat["sum"]+=float(value["mean"]);stat["count"]+=1
+                    row["numeric_paths_v1"][path]=catalog["paths"][path]
+                    combined=stat["sum"]+float(value["mean"])
+                    if not math.isfinite(combined):
+                        _limited(row,"numeric");continue
+                    stat["sum"]=combined;stat["count"]+=1
             duration=obs["timing"]["reported_duration_ms"]
             if duration is not None and math.isfinite(duration):
                 row["latency"]["sum"]+=duration;row["latency"]["count"]+=1

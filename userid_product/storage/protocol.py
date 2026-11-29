@@ -66,6 +66,7 @@ class AnalysisSnapshot:
     behaviors: tuple
     references: tuple
     include_entities: bool = False
+    behavior_manifest: tuple = ()
 
     @property
     def fence(self):

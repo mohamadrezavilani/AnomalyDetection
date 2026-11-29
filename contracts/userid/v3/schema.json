@@ -706,6 +706,9 @@
             },
             "postal_cache_returned_at_ns": {
               "$ref": "#/$defs/Nanoseconds"
+            },
+            "numeric_paths_v1": {
+              "$ref": "#/$defs/NumericPathCatalog"
             }
           },
           "additionalProperties": false,
@@ -2065,6 +2068,10 @@
           "items": {
             "$ref": "#/$defs/Code"
           }
+        },
+        "metric_display": {
+          "type": "string",
+          "maxLength": 512
         }
       },
       "required": [
@@ -2080,6 +2087,73 @@
         "baseline_mad",
         "score_kind",
         "limitations"
+      ],
+      "additionalProperties": false
+    },
+    "NumericPathCatalog": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "userid-numeric-paths-1"
+        },
+        "paths": {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": {
+            "pattern": "^np1:[a-f0-9]{64}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "segments": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "maxLength": 4096
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "array": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "array"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "display": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "segments",
+              "display"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "paths"
       ],
       "additionalProperties": false
     }

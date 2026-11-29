@@ -6,7 +6,7 @@ import unittest
 
 from contracts.userid.validate import (
     ROOT, SCHEMA, ContractViolation, Draft202012Validator,
-    canonical_request_id, document_key, key, validate_record,
+    canonical_request_id, document_key, key, validate_record, finding_key,
 )
 
 EXAMPLES = json.loads((ROOT / "examples.json").read_text(encoding="utf-8"))
@@ -258,6 +258,7 @@ class UserIDContracts(unittest.TestCase):
         self.rejected(r)
         r.update(method="invalid_session_attempts", entity_type="NETWORK",
                  actor_key=None, entity_key="e" * 64)
+        r["finding_key"] = finding_key(r)
         validate_record(r)
         r["entity_key"] = "192.0.2.1"
         self.rejected(r)
@@ -265,6 +266,7 @@ class UserIDContracts(unittest.TestCase):
     def test_actor_method_without_identity_is_invalid_not_normal(self):
         r = self.sample("AnalysisResult")
         r.update(actor_key=None, entity_key=None, status="INVALID_INPUT")
+        r["finding_key"] = finding_key(r)
         validate_record(r)
         r["status"] = "NORMAL"
         self.rejected(r)
@@ -495,6 +497,7 @@ class UserIDContracts(unittest.TestCase):
         r = self.sample("CaseView")
         f = self.anomaly("service_rate")
         f.update(entity_type="SERVICE", actor_key=None, entity_key=f["service_key"])
+        f["finding_key"] = finding_key(f)
         r.update(state="ACTIVE", actor_key=None, findings=[f])
         validate_record(r)
         r["findings"].append(dict(f, entity_key="Services-other", service_key="Services-other",

@@ -126,11 +126,20 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - backup/recovery: snapshot مشترک pg_dump و fingerprint، restore فقط DB تازه، بررسی جدول/sequence و حفظ دادهٔ اصلی. rollback جدید Writer قدیمی را روشن نمی‌کند و آرشیو را متوقف نمی‌کند.
 - gate: نصب واقعی پس از inventory و برنامهٔ مشخص و native/browser/recovery/capacity/restore تأییدشده است. qualification مصنوعی پذیرش ظرفیت تولید نیست. [OPERATIONS_FA](OPERATIONS_FA.md) مرجع کد، فرمان و محدودیت و تحویل WP06 است.
 
+## CR-007 — اصلاح R01–R03 پس از ارزیابی
+
+- مرز تغییر: هسته p24-userid-3 و HTTP v1 با فیلد اختیاری نسخه‌دار numeric_paths_v1 و metric_display تکمیل می‌شوند؛ schema، validator، مثال مصنوعی و تولیدکننده/مصرف‌کننده با هم تغییر می‌کنند. identity و SQL 001 تا 003 و byteهای Compact ثابت‌اند.
+- مسیر: شناسهٔ np1 برابر hash از userid-numeric-paths-1 و سگمنت‌های key/array است؛ نام نمایشی JSON bracket حداکثر ۵۱۲ نویسه دارد. مسیر خالی، کلید خالی، نقطه و [] معنای متفاوت دارند. نام کوتاه شناسه در dimension/metric قرار می‌گیرد؛ نمایش در جزئیات پرونده است. numeric قدیمی به‌صورت حدسی تبدیل نمی‌شود.
+- استخراج: parser خالصِ pinشده با وابستگی packing مستقل فراخوانی می‌شود؛ ماژول یا global قدیمی عوض نمی‌شود. encoding پیش از کنارگذاشتن raw payload بزرگ ساخته می‌شود؛ محدودیت node/depth/array/path/bytes صریح است و محور numeric نامعلوم می‌شود. شکل و سایر روش‌ها ادامه می‌یابند.
+- ثبت: manifest دقیق Behaviorهای خوانده‌شده داخل AnalysisSnapshot و شمار/fingerprint در analysis_history است. commit با DB زیر قفل دوباره تطبیق می‌دهد؛ نامنطبق بودن مانع همهٔ خروجی‌ها و ACK است. اعتبارسنجی نتیجه کلید canonical، پنجرهٔ پنج‌دقیقه‌ای و eligible≤total را نیز کنترل می‌کند.
+- سازگاری: شماره مدل از کد تازه، از جمله numeric و extraction، مشتق می‌شود؛ نسخه‌های مرجع قبلی همچنان INCOMPATIBLE هستند. رفع زمان‌بندی بازسازی مدل قدیمی R15 است و در این بسته انجام نشده است. migration افزایشی لازم نیست؛ بازتحلیل/استقرار خودکار صورت نمی‌گیرد.
+- آزمون: بازتولید قبل از اصلاح در commit مبنا، سپس رگرسیون portable، PG16/18 در CI، صف واقعی/اتصال مجدد، دو پنجرهٔ عددی، عدم ACK روی mutation، Chromium، crash/restart و backup/restore مصنوعی. نتیجهٔ واقعی هر اجرا در PR و سند مشترک مالک ثبت می‌شود.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.9"
+document_version: "1.10"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha

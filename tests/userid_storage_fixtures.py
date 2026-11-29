@@ -4,7 +4,7 @@ import json
 import time
 
 from compact_behavior.extract import instant, iso
-from contracts.userid.validate import ROOT
+from contracts.userid.validate import ROOT, finding_key
 from userid_product.extraction import extract_window
 from userid_product.storage.protocol import FIVE
 from userid_product.storage.analysis import reference_fingerprint
@@ -30,11 +30,11 @@ def batch(source_scope, rows, *, start=T, seen=SEEN):
     return extract_window(Reader(),source_scope,seen)
 
 
-def finding(work, *, key="b"*64, status="INSUFFICIENT_DATA", observed=1):
+def finding(work, *, status="INSUFFICIENT_DATA", observed=1):
     r = deepcopy(json.loads((ROOT/"examples.json").read_text(encoding="utf-8"))["AnalysisResult"])
     body = work.behaviors[0] if work.behaviors else None
     actor = body["identity"]["actor_key"] if body else None
-    r.update(source_scope=work.source_scope,finding_key=key,status=status,observed=observed,model_version=work.model_version,
+    r.update(source_scope=work.source_scope,status=status,observed=observed,model_version=work.model_version,
         actor_key=actor,entity_key=actor,window_start_ns=work.start_ns,window_end_ns=work.end_ns,
         source_epoch=work.source_epoch,reference_epoch=work.reference_epoch,source_window_revision=work.source_window_revision,
         analyzed_at_ns=str(time.time_ns()))
@@ -43,4 +43,5 @@ def finding(work, *, key="b"*64, status="INSUFFICIENT_DATA", observed=1):
     if status in ("ANOMALY","NORMAL"):
         r.update(threshold=10,reason_code="SYNTHETIC_STORAGE_TEST")
         r["reference"].update(basis="PAST_DATA",windows=1,samples=1,fingerprint=reference_fingerprint(work))
+    r["finding_key"] = finding_key(r)
     return r

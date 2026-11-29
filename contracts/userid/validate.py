@@ -77,6 +77,13 @@ def document_key(scope, index, document_id):
     return _digest(["userid-document-1", scope, index, document_id])
 
 
+def finding_key(record):
+    """Canonical identity shared by the producer and persistence boundary."""
+    return _digest(["userid-finding-1", record["source_scope"], record["window_start_ns"],
+                    record["method"], record["entity_type"]+":"+str(record["entity_key"]),
+                    record["dimension"], record["details"]["horizon_windows"], record["model_version"]])
+
+
 def _finite(value, depth=0, budget=None):
     budget = [200000] if budget is None else budget
     budget[0] -= 1
@@ -125,6 +132,18 @@ def _features(features):
     for direction in ("input", "output"):
         component = features[direction]
         snapshot = component["data"].get("feature_snapshot")
+        catalog = component["data"].get("numeric_paths_v1")
+        if catalog is not None:
+            require(snapshot is not None and set(catalog["paths"]) == set(snapshot["numeric"]),
+                    "numeric_path_catalog_mismatch")
+            for path_id, descriptor in catalog["paths"].items():
+                require(path_id == "np1:" + _digest([catalog["version"], descriptor["segments"]]),
+                        "numeric_path_identity_mismatch")
+                display = "$" + "".join("[*]" if "array" in s else "["+json.dumps(s["key"],ensure_ascii=False)+"]"
+                                         for s in descriptor["segments"])
+                if len(display) > 512:
+                    display = display[:430]+"…#"+path_id[4:]
+                require(descriptor["display"] == display, "numeric_path_display_mismatch")
         eligible = component["eligibility"]
         if snapshot is not None:
             parts = snapshot["completeness"]
@@ -182,6 +201,9 @@ def _analysis(record):
             require(re.fullmatch(r"[a-f0-9]{64}", record["entity_key"]) is not None,
                     "network_entity_requires_fingerprint")
     require(begin < end, "analysis_window_order")
+    require(begin % FIVE == 0 and end == begin + FIVE, "analysis_window_alignment")
+    require(record["details"]["coverage_eligible"] <= record["details"]["coverage_total"],
+            "analysis_coverage_impossible")
     require(int(reference["cutoff_ns"]) <= begin, "reference_must_not_use_future")
     require(reference["model_version"] == record["model_version"],
             "reference_model_version_mismatch")
@@ -200,6 +222,7 @@ def _analysis(record):
                     "engineering_floor_policy_not_defined_for_method")
         if record["status"] == "ANOMALY":
             require(record["witnesses"], "anomaly_needs_versioned_witness")
+    require(record["finding_key"] == finding_key(record), "finding_key_mismatch")
 
 
 def _case(record):

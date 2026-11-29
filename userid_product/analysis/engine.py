@@ -14,7 +14,7 @@ import time
 from compact_ad.forest import SmallIsolationForest
 from compact_behavior.extract import canonical, digest
 from contracts.userid import CONTRACT_VERSION, FEATURE_VERSION, IDENTITY_POLICY_VERSION
-from contracts.userid.validate import validate_record
+from contracts.userid.validate import validate_record, finding_key
 from userid_product.storage.analysis import reference_fingerprint
 from userid_product.storage.protocol import FIVE
 from .policy import Policy, POLICY_VERSION, SUMMARY_VERSION, METHODS, OTP_APIS,guard_code
@@ -129,9 +129,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         if status in ("NORMAL","ANOMALY") and (not current.manifest["source_complete"]
                 or total and counts.get("COMPLETE",0)<policy.coverage*total):
             status="INSUFFICIENT_DATA";reason="SOURCE_OPERATION_COVERAGE_UNAVAILABLE"
-        eid=entity_id(row["kind"],row["key"])
         value=dict(record_type="AnalysisResult",contract_version=CONTRACT_VERSION,source_scope=work.source_scope,
-            finding_key=digest(["userid-finding-1",work.source_scope,work.start_ns,method,eid,dimension,horizon,policy.model_version]),
             finding_revision=1,method=method,model_version=policy.model_version,identity_policy_version=IDENTITY_POLICY_VERSION,
             feature_version=FEATURE_VERSION,actor_key=row["key"] if row["kind"]=="ACTOR" else None,
             service_key=row["key"] if row["kind"]=="SERVICE" else None,window_start_ns=work.start_ns,window_end_ns=work.end_ns,
@@ -148,6 +146,9 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                          lower_is_anomalous=lower,baseline_median=center,baseline_mad=mad,score_kind=score_kind,
                          limitations=sorted({x.upper() for x in row["limited"]} | ({schedule} if windows and method not in ("long_target_enumeration","long_ip_rotation","multi_scale_rate","service_sequence","timing_regularization") else set()))) )
         # Validate *all* decisions, including those represented by the receipt.
+        if method == "response_numeric" and dimension in row["numeric_paths_v1"]:
+            value["details"]["metric_display"] = row["numeric_paths_v1"][dimension]["display"]
+        value["finding_key"] = finding_key(value)
         validate_record(value)
         if observe is not None:
             from copy import deepcopy
