@@ -21,7 +21,20 @@ def reference_fingerprint(work):
         [(r["start_ns"],r["status"],r["source_window_revision"],r["summary_revision"],r["summary_hash"]) for r in work.references]])
 
 
-def snapshot(repository, source_scope, start_ns, *, model_version, summary_version, reference_windows=12):
+def _entity_projection(repository,source_scope,start_ns,actor_keys):
+    rows=repository.conn.execute("""SELECT entity_id,body,body_hash FROM userid.analysis_entities
+        WHERE source_scope=%s AND start_ns=%s
+        AND (entity_id NOT LIKE 'ACTOR:%%' OR entity_id=ANY(%s)) ORDER BY entity_id LIMIT %s""",
+        (source_scope,start_ns,["ACTOR:"+k for k in actor_keys],repository.limits.entity_rows+1)).fetchall()
+    if len(rows)>repository.limits.entity_rows:raise StorageError("REFERENCE_ENTITY_ROWS_BUDGET")
+    result={}
+    for row in rows:
+        if digest(row["body"])!=row["body_hash"]:raise StorageError("REFERENCE_ENTITY_HASH_MISMATCH")
+        result[row["entity_id"]]=row["body"]
+    return result
+
+
+def snapshot(repository, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False):
     scope(source_scope)
     start = aligned(start_ns)
     version(model_version)
@@ -51,6 +64,8 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             (source_scope,reference_start,start)).fetchall()
         projected = []
         reference_bytes = 0
+        entity_count=0
+        actor_keys=sorted({b["identity"]["actor_key"] for b in behaviors if b["identity"]["actor_key"] is not None})
         for row in references:
             status = ("MISSING" if row["summary_revision"] is None else
                       "DIRTY" if row["dirty_version"] != row["acked_version"] or row["analyzed_source_revision"] != row["source_window_revision"] else
@@ -60,6 +75,12 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             projected.append(dict(start_ns=str(row["start_ns"]),end_ns=str(row["start_ns"]+FIVE),
                 status=status,summary_revision=row["summary_revision"],source_window_revision=row["source_window_revision"],
                 summary_hash=row["summary_hash"],summary_version=row["summary_version"],model_version=row["model_version"],summary=summary))
+            if include_entities and status=="AVAILABLE":
+                entities=_entity_projection(repository,source_scope,row["start_ns"],actor_keys)
+                projected[-1]["entities"]=entities
+                entity_count+=len(entities)
+                reference_bytes+=len(canonical(entities).encode("utf-8"))
+                if entity_count>repository.limits.entity_rows:raise StorageError("REFERENCE_ENTITY_ROWS_BUDGET")
         if reference_bytes > repository.limits.extraction.total_state_bytes:
             raise StorageError("REFERENCE_SNAPSHOT_BYTES_BUDGET")
         return AnalysisSnapshot(source_scope=source_scope,start_ns=str(start),end_ns=str(start+FIVE),
@@ -67,7 +88,7 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             dirty_version=window["dirty_version"],model_version=model_version,summary_version=summary_version,
             capture_revision=window["capture_revision"],reference_start_ns=str(reference_start),
             requested_reference_windows=reference_windows,source_window=window["certificate"],
-            behaviors=behaviors,references=tuple(projected))
+            behaviors=behaviors,references=tuple(projected),include_entities=include_entities)
 
 
 def _findings(repository, work, findings):
@@ -137,11 +158,25 @@ def _findings(repository, work, findings):
                     raise StorageError("WITNESS_ACTOR_NOT_ELIGIBLE")
 
 
-def commit(repository, work, summary, findings, *, fault=None):
+def commit(repository, work, summary, findings, *, entities=None, fault=None):
     if not isinstance(work,AnalysisSnapshot):
         raise StorageError("ANALYSIS_SNAPSHOT_REQUIRED")
     if not isinstance(summary,dict) or len(canonical(summary).encode("utf-8"))>repository.limits.summary_bytes:
         raise StorageError("SUMMARY_BYTES_BUDGET")
+    if entities is not None:
+        if not isinstance(entities,dict) or len(entities)>repository.limits.entity_rows:
+            raise StorageError("SUMMARY_ENTITY_ROWS_BUDGET")
+        if len(canonical(entities).encode("utf-8"))>repository.limits.entity_bytes:
+            raise StorageError("SUMMARY_ENTITY_BYTES_BUDGET")
+        from userid_product.analysis.summary import entities_digest
+        if summary.get("entity_count")!=len(entities) or summary.get("entities_digest")!=entities_digest(entities):
+            raise StorageError("SUMMARY_ENTITY_MANIFEST_MISMATCH")
+        for eid,body in entities.items():
+            if (not isinstance(eid,str) or not isinstance(body,dict) or body.get("kind") not in ("ACTOR","SERVICE","NETWORK")
+                    or eid!=body["kind"]+":"+str(body.get("key")) or len(eid)>200):
+                raise StorageError("SUMMARY_ENTITY_INVALID")
+    elif "entities_digest" in summary:
+        raise StorageError("SUMMARY_ENTITIES_REQUIRED")
     conn = repository.conn
     now = time.time_ns()
     with repository.transaction():
@@ -167,6 +202,11 @@ def commit(repository, work, summary, findings, *, fault=None):
                 raise StorageError("REFERENCE_SNAPSHOT_MUTATED")
             if status=="AVAILABLE" and digest([work.summary_version,work.model_version,supplied["summary"]])!=actual["summary_hash"]:
                 raise StorageError("REFERENCE_SNAPSHOT_MUTATED")
+            if status=="AVAILABLE" and work.include_entities:
+                actor_keys=sorted({b["identity"]["actor_key"] for b in work.behaviors if b["identity"]["actor_key"] is not None})
+                actual_entities=_entity_projection(repository,work.source_scope,actual["start_ns"],actor_keys)
+                if canonical(actual_entities)!=canonical(supplied.get("entities")):
+                    raise StorageError("REFERENCE_ENTITY_SNAPSHOT_MUTATED")
         _findings(repository,work,findings)
         previous = conn.execute("SELECT * FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s", (work.source_scope,int(work.start_ns))).fetchone()
         revision = previous["revision"]+1 if previous else 1
@@ -183,7 +223,17 @@ def commit(repository, work, summary, findings, *, fault=None):
         history = dict(revision=revision,summary_revision=summary_revision,summary=summary,summary_version=work.summary_version,
                        model_version=work.model_version,source_epoch=work.source_epoch,reference_epoch=work.reference_epoch,
                        source_window_revision=work.source_window_revision,analyzed_at_ns=str(now))
+        history["references"]=[{k:r[k] for k in ("start_ns","status","summary_revision","summary_hash","source_window_revision")} for r in work.references]
+        history["reference_fingerprint"]=reference_fingerprint(work)
         conn.execute("INSERT INTO userid.analysis_history VALUES(%s,%s,%s,%s)", (work.source_scope,int(work.start_ns),revision,Json(history)))
+        conn.execute("DELETE FROM userid.analysis_entities WHERE source_scope=%s AND start_ns=%s",(work.source_scope,int(work.start_ns)))
+        if entities:
+            with conn.cursor() as cursor:
+                cursor.executemany("INSERT INTO userid.analysis_entities VALUES(%s,%s,%s,%s,%s,%s)",
+                    [(work.source_scope,int(work.start_ns),eid,summary_revision,Json(body),digest(body)) for eid,body in sorted(entities.items())])
+                cursor.executemany("INSERT INTO userid.analysis_entity_history VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                    [(work.source_scope,int(work.start_ns),summary_revision,eid,Json(body),digest(body)) for eid,body in sorted(entities.items())])
+        repository._fault(fault,"after_entities")
         conn.execute("DELETE FROM userid.analysis_dependencies WHERE source_scope=%s AND consumer_window_ns=%s",(work.source_scope,int(work.start_ns)))
         with conn.cursor() as cursor:
             cursor.executemany("INSERT INTO userid.analysis_dependencies VALUES(%s,%s,%s,%s)",

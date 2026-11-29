@@ -20,7 +20,7 @@ from . import CONTRACT_VERSION as CONTRACT
 CORE_REQUEST_GUID = re.compile(r"(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})")
 FIVE = 300_000_000_000
 MAX_INT64 = 2**63 - 1
-ROOT = Path(__file__).with_name("v2")
+ROOT = Path(__file__).with_name("v3")
 SCHEMA = json.loads((ROOT / "schema.json").read_text(encoding="utf-8"))
 FORMATS = FormatChecker()
 
@@ -156,6 +156,8 @@ ACTOR_METHODS = {
     "actor_rate", "service_mix", "isolation_forest", "service_sequence",
     "timing_regularization", "repeated_target", "target_diversity",
     "long_target_enumeration", "rate_limit_rejections", "access_denied_attempts",
+    "ip_rotation", "service_traversal", "workflow_change", "multi_scale_rate",
+    "peer_actor_rate", "long_ip_rotation",
 }
 
 
@@ -317,6 +319,22 @@ def validate_record(record):
             require(result["api_code"] not in (None, "G00000"),
                     "reported_failure_needs_failure_code")
         attempt = record["observations"]["attempt"]
+        observations=record["observations"]
+        timing=observations["timing"]
+        first,last=timing["first_evidence_ns"],timing["last_evidence_ns"]
+        require((first is None)==(last is None),"trace_span_needs_both_endpoints")
+        if first is not None:
+            require(int(first)<=int(last)<=known,"trace_span_not_known_or_inverted")
+        trace=observations["trace"]
+        require(len({e["path"] for e in trace["entries"]})==len(trace["entries"]),"duplicate_trace_path")
+        for entry in trace["entries"]:
+            a,b=entry["first_ns"],entry["last_ns"]
+            require((a is None)==(b is None),"trace_path_needs_both_endpoints")
+            require(a is None or int(a)<=int(b)<=known,"trace_path_not_known_or_inverted")
+            require(entry["count_complete"] or trace["limited"],"partial_trace_count_needs_limitation")
+        business=observations["business"]
+        require(business["status"]!="OBSERVED" or (all(business[k] is not None for k in ("provider","code","reported_class","observed_at_ns"))
+                and int(business["observed_at_ns"])<=known),"reported_business_needs_dated_provenance")
         if attempt is not None:
             pairs = {"ACCESS_DENIED": ("G00010", "UserAccessObjectsDoesNotContainAccessObject"),
                      "INVALID_SESSION": ("G00002", "SessionIsNotValid"),

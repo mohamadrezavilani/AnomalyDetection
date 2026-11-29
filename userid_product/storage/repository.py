@@ -367,9 +367,9 @@ class Repository:
             WHERE source_scope=%s AND dirty_version>acked_version ORDER BY start_ns LIMIT 1""",(source_scope,)).fetchone()
         return dict(row,start_ns=str(row["start_ns"])) if row else None
 
-    def snapshot(self, source_scope, start_ns, *, model_version, summary_version, reference_windows=12):
+    def snapshot(self, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False):
         from .analysis import snapshot
-        return snapshot(self,source_scope,start_ns,model_version=model_version,summary_version=summary_version,reference_windows=reference_windows)
+        return snapshot(self,source_scope,start_ns,model_version=model_version,summary_version=summary_version,reference_windows=reference_windows,include_entities=include_entities)
 
     def request_reanalysis(self, source_scope, start_ns):
         start = aligned(start_ns)
@@ -381,9 +381,9 @@ class Repository:
             self._invalidate(source_scope,{start},reference_only=True)
         return row["dirty_version"]
 
-    def commit_analysis(self, snapshot, summary, findings, *, fault=None):
+    def commit_analysis(self, snapshot, summary, findings, *, entities=None, fault=None):
         from .analysis import commit
-        return commit(self,snapshot,summary,findings,fault=fault)
+        return commit(self,snapshot,summary,findings,entities=entities,fault=fault)
 
     def add_feedback(self, source_scope, finding_key, finding_revision, verdict, note, *, reviewer):
         identity.scope(source_scope)

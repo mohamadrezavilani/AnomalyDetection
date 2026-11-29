@@ -1,19 +1,18 @@
-# Current owner assignment 2026-11-28
+# Current owner assignment 2026-11-29
 
 WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
 The WP00 contract review includes compatibility with the real WP01 producer.
-The owner's next request assigns **WP02 independent PostgreSQL storage** to this
-conversation, including native tests and merge. The integrated WP00 review in
-c68f306 is the current baseline; preserve its identity and feature policy v2.
+WP02 was integrated in PR 94 (c927446). The owner's next request assigns
+**WP03 UserID detectors and causal references** to this conversation, including
+necessary versioned producer/storage extensions, native tests and merge.
 Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
 then the assigned work package. The UserID rebuild contracts live in
-`contracts/userid/v2/`; schema, semantic validator and examples are one contract.
+`contracts/userid/v3/`; schema, semantic validator and examples are one contract.
 
-- WP02 may implement `userid_product/storage`, initial migrations, an explicit
-  database CLI, native qualification and their tests/documentation. Coordinate
-  the certified document manifest through CR-003 (contract p24-userid-2.1).
+- WP03 may implement `userid_product/analysis`, additive migrations, versioned
+  extraction observations, causal storage, qualification and documentation.
   Test and merge the reviewed result to main under the owner's authorization.
-- WP03-WP06 are not automatically assigned. Do not implement detectors, UI,
+- WP04-WP06 are not automatically assigned. Do not implement UI,
   production collectors or deployment implicitly.
 - Preserve the current Compact runtime bytes and its manifests in WP02.
   The current version must remain available for presentation. Do not start or

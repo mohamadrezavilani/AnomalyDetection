@@ -27,7 +27,7 @@ def fingerprint(config):
     result = hashlib.sha256()
     tables = ("instance","schema_migrations","sources","windows","window_history","source_documents",
               "request_fragments","requests","behaviors","behavior_history","behavior_changes","late_evidence",
-              "late_windows","analysis_windows","analysis_history","analysis_dependencies","findings","finding_history","feedback")
+              "late_windows","analysis_windows","analysis_history","analysis_entities","analysis_entity_history","analysis_dependencies","findings","finding_history","feedback")
     with psycopg.connect(**config,autocommit=True) as conn:
         for table in tables:
             result.update(table.encode())
@@ -59,6 +59,13 @@ def captures(config, paths):
                             extraction_seconds=round(extracted_seconds,3),publication_seconds=round(time.perf_counter()-started,3),
                             receipt=receipt))
         print(json.dumps(dict(stage="CAPTURE_PUBLISHED",windows=len(windows),source_records=certificate["source_records"])),flush=True)
+    from userid_product.analysis.runner import run_one
+    analysis=[]
+    while repository.select_work(scope):
+        started=time.perf_counter();receipt=run_one(repository,scope)
+        if receipt["status"]!="ANALYSIS_COMMITTED":raise RuntimeError("CAPTURE_ANALYSIS_NOT_COMMITTED")
+        receipt["seconds"]=round(time.perf_counter()-started,3);analysis.append(receipt)
+        print(json.dumps(dict(stage="CAPTURE_ANALYZED",windows=len(analysis),findings=receipt["findings"],seconds=receipt["seconds"])),flush=True)
     before = repository.source_status(scope)
     certificate,extracted = extract_window(WindowFile(paths[0]),scope,str(time.time_ns()))
     replay = repository.publish(certificate,extracted,expected_publication_epoch=before["publication_epoch"])
@@ -77,7 +84,7 @@ def captures(config, paths):
     result = dict(windows=windows,source_records=sum(w["source_records"] for w in windows),
         logical_requests=count("requests"),document_manifests=count("source_documents"),
         identity_status=dict(identities),behavior_state=dict(states),normalized_behavior_digest=digest(signatures),
-        replay_status=replay["status"],state_after_replay_unchanged=True)
+        replay_status=replay["status"],state_after_replay_unchanged=True,analysis=analysis)
     db.close()
     return result
 
@@ -130,7 +137,7 @@ def main(argv=None):
         test_env = dict(env,P24_USERID_TEST_DSN=make_conninfo(**config))
         test_log = args.report.with_suffix(".tests.log")
         with test_log.open("w",encoding="utf-8") as output:
-            tests = subprocess.run([sys.executable,"-B","-m","unittest","-v","tests.test_userid_storage_pg"],
+            tests = subprocess.run([sys.executable,"-B","-m","unittest","-v","tests.test_userid_storage_pg","tests.test_userid_analysis_pg"],
                 cwd=ROOT,env=test_env,stdout=output,stderr=subprocess.STDOUT)
         if tests.returncode:
             print(json.dumps(dict(status="NATIVE_TESTS_FAILED",test_log=str(test_log))),flush=True)

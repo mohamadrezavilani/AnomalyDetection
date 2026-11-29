@@ -1,6 +1,6 @@
 """Versioned independent PostgreSQL storage. No connection is opened on import."""
 
-STORAGE_VERSION = "userid-storage-1"
+STORAGE_VERSION = "userid-storage-2"
 
 
 class StorageError(ValueError):

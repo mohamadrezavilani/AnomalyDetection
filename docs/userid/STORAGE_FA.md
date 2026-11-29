@@ -1,6 +1,6 @@
 # پیاده‌سازی و تحویل WP02
 
-مرجع مشترک ۱٫۶؛ قرارداد p24-userid-2.1، identity/features نسخهٔ ۲ و رابط userid-storage-1. کار از تحویل WP01 آغاز و با بازبینی WP00 در c68f3067c87acf884fb8d90ec5bea1b613a0d688 همگام شده است. شاخه codex/userid-wp02 است؛ رسید PR و CI وضعیت ادغام را مشخص می‌کند.
+رسید تاریخی WP02، ادغام‌شده در PR 94؛ قرارداد p24-userid-2.1، identity/features نسخهٔ ۲ و رابط userid-storage-1. کار از تحویل WP01 آغاز و با بازبینی WP00 در c68f3067c87acf884fb8d90ec5bea1b613a0d688 همگام شده است. شاخه codex/userid-wp02 است؛ رسید PR و CI وضعیت ادغام را مشخص می‌کند.
 
 WP02 ذخیره‌سازی مستقل و آزمون بومی را تحویل می‌دهد. SQL یا پیکربندی نصب قدیمی مصرف نمی‌شود؛ ایجاد DB و عملیات این مرحله فقط در محیط آزمایشی جدا انجام شده است. هیچ collector، AD یا وب تولید فعال نشده است. **برای این تحویل اجرای دستور نصب، migration یا restart روی سرور لازم نیست.**
 
@@ -114,3 +114,9 @@ python -B -m unittest -v tests.test_userid_storage_pg
 digest رفتارهای ذخیره‌شده و بازپخش مستقل نسخهٔ p24-userid-2.1 در scope یکسان، هر دو `0bb5ddd5669dd4129a6c52e3e8dcaedfd043d4d263de3a49da61a43dda94d3a5` بودند؛ بنابراین تطبیق فقط شمارش سطر نبود. publication چهار پنجره در محیط توسعه به ترتیب ۴۴٫۳۵، ۴۳٫۹۴، ۴۵٫۰۲ و ۴۴٫۵۶ ثانیه طول کشید، با اجرای هم‌زمان qualification مستقل و بدون کنترل بار پس‌زمینه. این اندازه‌گیری، ظرفیت یا latency سرور تولید نیست. نتیجهٔ PostgreSQL 16 و اجرای Windows از رسید واقعی CI خوانده شود.
 
 NOT_RUN: نصب روی سرور، اتصال ES زندهٔ نصب جدید، AD و مدل‌های واقعی، API/مرورگر، هم‌زمانی وب/AD/ingest، پایداری هشت‌ساعته و restore پشتیبان سرور. گام وابستهٔ بعدی WP03 است؛ Q01 تا Q06 و مجموعهٔ یک‌ساعتهٔ ۱۲ پنجره برای مراحل مربوط همچنان بازند.
+
+## افزودهٔ WP03 و رابط جاری
+
+رابط فعال اکنون userid-storage-2 و قرارداد p24-userid-3 است. SQL 001 و checksum آن حفظ شده‌اند؛ 002 جداول analysis_entities و analysis_entity_history را اضافه می‌کند. DB نسخهٔ ۲٫۱ خودکار relabel نمی‌شود؛ این تحویل از DB آزمایشی تازه شروع می‌کند. گزارش زمان/digest و NOT_RUNهای بالا رسید تاریخی WP02 هستند؛ نتیجهٔ WP03 در DETECTORS_FA.md است.
+
+snapshot(..., include_entities=True) projection actorهای هدف و همهٔ service/networkها را در همان repeatable-read می‌خواند؛ body hash هر ردیف بررسی و دادهٔ projection هنگام commit دوباره تطبیق می‌شود. commit_analysis(..., entities=...) root/count manifest را کنترل می‌کند. current entityها، تاریخچهٔ تغییرناپذیر، reference vector تحلیل، summary/findings/retraction/ACK در یک transaction هستند. failure بعد از entity write هم rollback می‌شود. حدود entity برابر ۲۰۰هزار ردیف و ۱۲۸ MiB است. summary پنجره همچنان حداکثر ۲۵۶ KiB است و cap مرجع ۴۰٬۳۲۰ پنجره است؛ عبور از هر بودجه ACK ندارد. انتخاب default روش‌ها ۲۸۸ پنجره است؛ آمادگی و qualification افق‌های طولانی صریحاً در راهنمای WP03 آمده است.
