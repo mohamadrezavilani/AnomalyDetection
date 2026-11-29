@@ -28,7 +28,7 @@ def fingerprint(config):
     tables = ("instance","schema_migrations","sources","windows","window_history","source_documents",
               "request_fragments","requests","behaviors","behavior_history","behavior_changes","late_evidence",
               "late_windows","analysis_windows","analysis_history","analysis_entities","analysis_entity_history","analysis_dependencies","findings","finding_history","feedback",
-              "read_epochs","case_index","case_findings","case_services","case_projection_windows","review_submissions")
+              "commit_observations","read_epochs","case_index","case_findings","case_services","case_projection_windows","review_submissions")
     with psycopg.connect(**config,autocommit=True) as conn:
         for table in tables:
             result.update(table.encode())

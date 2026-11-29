@@ -68,7 +68,7 @@ class PostgreSQLStorage(unittest.TestCase):
             cursor += FIVE
 
     def test_migration_is_repeatable_and_instance_guard_is_fail_closed(self):
-        self.assertEqual(self.db.migrate()["migrations"],[1,2,3])
+        self.assertEqual(self.db.migrate()["migrations"],[1,2,3,4])
         with self.assertRaisesRegex(StorageError,"INSTANCE_OR_CONTRACT"):
             self.open(instance="another-instance")
 
@@ -125,6 +125,19 @@ class PostgreSQLStorage(unittest.TestCase):
             with self.assertRaises(ContractViolation):self.repo.commit_analysis(original,{},[value])
             self.assertIsNotNone(self.repo.select_work(self.scope))
         self.assertEqual(self.repo.commit_analysis(original,{},[finding(original)])["status"],"ANALYSIS_COMMITTED")
+
+    def test_changed_capture_certificate_requeues_analysis_even_when_behavior_is_identical(self):
+        root=hit();self.publish([root])
+        work=self.snapshot();self.repo.commit_analysis(work,{},[])
+        original=self.behavior()
+        receipt=self.publish([root,hit(doc="duplicate-semantic-document")])
+        self.assertEqual(receipt["changed_behaviors"],0)
+        self.assertEqual(self.behavior()["revision"],original["revision"])
+        self.assertIsNotNone(self.repo.select_work(self.scope))
+        refreshed=self.snapshot()
+        self.assertEqual(refreshed.capture_revision,2)
+        self.assertEqual(refreshed.source_window["source_records"],2)
+        self.assertEqual(self.repo.commit_analysis(refreshed,{},[])["status"],"ANALYSIS_COMMITTED")
 
     def test_identical_replay_changes_neither_cursor_epoch_nor_history(self):
         self.publish([hit()])
@@ -407,7 +420,7 @@ class PostgreSQLStorage(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"migration-injected"):
                 db.migrate(fault=fail)
             self.assertIsNone(db.conn.execute("SELECT to_regclass('userid.instance') AS t").fetchone()["t"])
-            self.assertEqual(db.migrate()["migrations"],[1,2,3])
+            self.assertEqual(db.migrate()["migrations"],[1,2,3,4])
         finally:
             db.close()
 
@@ -431,7 +444,7 @@ class PostgreSQLStorage(unittest.TestCase):
             finally:
                 db.close()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2,3],[1,2,3]])
+            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2,3,4],[1,2,3,4]])
 
     def test_evaluated_actor_finding_cannot_claim_another_user(self):
         self.publish([hit()])
@@ -442,7 +455,7 @@ class PostgreSQLStorage(unittest.TestCase):
         result.update(actor_key="d"*64,entity_key="d"*64)
         from contracts.userid.validate import finding_key
         result["finding_key"] = finding_key(result)
-        with self.assertRaisesRegex(StorageError,"ACTOR_ATTRIBUTION_INVALID"):
+        with self.assertRaisesRegex(StorageError,"WITNESS_DOES_NOT_SUBSTANTIATE_SIGNAL"):
             self.repo.commit_analysis(work,{},[result])
 
     def test_storage_owns_its_commit_instead_of_acknowledging_an_outer_transaction(self):

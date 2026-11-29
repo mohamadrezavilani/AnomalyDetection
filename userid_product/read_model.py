@@ -10,7 +10,7 @@ from compact_behavior.extract import digest
 from compact_behavior.inquiry import ROUTES
 from .storage import StorageError
 
-VERSION="userid-read-model-1"
+VERSION="userid-read-model-2"
 MAX_WINDOW_FINDINGS=50_000
 
 
@@ -29,7 +29,7 @@ def services(finding):
     if finding["method"] in ("repeated_target","target_diversity","long_target_enumeration"):
         service,sep,axis=dim.rpartition("::")
         if sep and axis in dict(ROUTES.get(service,())):return [service]
-    if finding["method"]=="peer_actor_rate" and dim:return [dim]
+    if finding["method"] in ("peer_actor_rate","access_denied_attempts","rate_limit_rejections") and dim:return [dim]
     return []
 
 
@@ -80,7 +80,7 @@ def project_window(conn,scope,start,analysis_revision):
         first=(current or rows)[0]["body"]
         confirmed=sum(r["verdict"]=="CONFIRMED" for r in current)
         dismissed=sum(r["verdict"]=="DISMISSED" for r in current)
-        found_services=sorted({s for r in rows for s in services(r["body"])})
+        found_services=sorted({s for r in (current or rows) for s in services(r["body"])})
         preview={k:first[k] for k in ("method","observed","threshold","reason_code","service_key","dimension","details")}
         ident=_identity(conn,scope,first)
         values=(scope,ck,start,first["entity_type"],first["entity_key"],first["actor_key"],first["model_version"],analysis_revision,
@@ -98,8 +98,8 @@ def project_window(conn,scope,start,analysis_revision):
         if found_services:
             with conn.cursor() as cur:
                 cur.executemany("INSERT INTO userid.case_services VALUES(%s,%s,%s,%s)",[(scope,s,start,ck) for s in found_services])
-    conn.execute("""INSERT INTO userid.case_projection_windows VALUES(%s,%s,%s)
-        ON CONFLICT(source_scope,window_ns) DO UPDATE SET analysis_revision=excluded.analysis_revision""",(scope,start,analysis_revision))
+    conn.execute("""INSERT INTO userid.case_projection_windows VALUES(%s,%s,%s,2)
+        ON CONFLICT(source_scope,window_ns) DO UPDATE SET analysis_revision=excluded.analysis_revision,projection_version=2""",(scope,start,analysis_revision))
     advance(conn,scope)
 
 

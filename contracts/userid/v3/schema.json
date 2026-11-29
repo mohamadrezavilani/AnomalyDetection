@@ -642,7 +642,8 @@
             "BUSINESS_SQL",
             "REVIEWED_PROVIDER",
             "UNCONFIRMED",
-            "UNAVAILABLE"
+            "UNAVAILABLE",
+            "REQUESTED_DISPATCH"
           ]
         },
         "observed_at_ns": {
@@ -709,6 +710,34 @@
             },
             "numeric_paths_v1": {
               "$ref": "#/$defs/NumericPathCatalog"
+            },
+            "requested_service": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "inquiry_values_v1": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": "userid-inquiry-values-1"
+                },
+                "values": {
+                  "type": "object",
+                  "maxProperties": 32,
+                  "additionalProperties": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "$ref": "#/$defs/TypedTarget"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "values"
+              ],
+              "additionalProperties": false
             }
           },
           "additionalProperties": false,
@@ -2072,6 +2101,100 @@
         "metric_display": {
           "type": "string",
           "maxLength": 512
+        },
+        "reference_counts": {
+          "type": "object",
+          "properties": {
+            "read_windows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "effective_windows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "profiles": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "actors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "periods": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "training_windows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "calibration_windows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "training_samples": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "calibration_samples": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "read_windows",
+            "effective_windows"
+          ],
+          "additionalProperties": false
+        },
+        "service_role": {
+          "enum": [
+            "REQUESTED",
+            "EXECUTED",
+            "REQUESTED_OR_EXECUTED"
+          ]
+        },
+        "coverage_evidence": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": "userid-coverage-evidence-1"
+            },
+            "source_scope": {
+              "$ref": "#/$defs/Scope"
+            },
+            "window_start_ns": {
+              "$ref": "#/$defs/Nanoseconds"
+            },
+            "window_end_ns": {
+              "$ref": "#/$defs/Nanoseconds"
+            },
+            "capture_revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "certificate_hash": {
+              "$ref": "#/$defs/Key"
+            },
+            "quarantined_records": {
+              "const": 0
+            }
+          },
+          "required": [
+            "version",
+            "source_scope",
+            "window_start_ns",
+            "window_end_ns",
+            "capture_revision",
+            "certificate_hash",
+            "quarantined_records"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

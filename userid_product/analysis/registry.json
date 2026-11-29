@@ -1,0 +1,659 @@
+[
+  {
+    "method": "access_denied_attempts",
+    "historical_families": [],
+    "origin": "EXPLICIT_SECURITY_EXTENSION",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_TYPED_REFUSAL",
+      "EXACT_ENTITY",
+      "MINIMUM_COUNT_AND_SPAN"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": true,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "actor_population",
+    "historical_families": [
+      "multi_session_service"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distinct_userids",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "CURRENT_COVERAGE_CERTIFICATE_OR_EXACT_SIGNAL_REQUESTS",
+    "coverage": "VALID_METADATA_IDENTITY",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "actor_rate",
+    "historical_families": [
+      "rate_5m"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "business_result",
+    "historical_families": [
+      "business_result_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "invalid_session_attempts",
+    "historical_families": [],
+    "origin": "EXPLICIT_SECURITY_EXTENSION",
+    "entity": "NETWORK",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_TYPED_REFUSAL",
+      "EXACT_ENTITY",
+      "MINIMUM_COUNT_AND_SPAN"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": true,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "ip_rotation",
+    "historical_families": [
+      "client_ip_rotation"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distinct_ips",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "isolation_forest",
+    "historical_families": [
+      "isolation_forest"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "score",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "long_ip_rotation",
+    "historical_families": [
+      "long_client_ip_rotation"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distinct_ips",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "INDEPENDENT_COMPLETE_PERIODS",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "long_target_enumeration",
+    "historical_families": [
+      "long_subject_enumeration"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distinct_targets",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "INDEPENDENT_COMPLETE_PERIODS",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "multi_scale_rate",
+    "historical_families": [
+      "continuous_rate",
+      "rate_60m"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "INDEPENDENT_COMPLETE_PERIODS",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "otp_result",
+    "historical_families": [
+      "otp_result_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "payment_result",
+    "historical_families": [
+      "payment_result_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "OUT_OF_SCOPE_FINANCIAL_TRUTH"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "EXPLICIT_OUT_OF_SCOPE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "peer_actor_rate",
+    "historical_families": [
+      "peer_service_rate_5m"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "rate_limit_rejections",
+    "historical_families": [],
+    "origin": "EXPLICIT_SECURITY_EXTENSION",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": true,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "repeated_target",
+    "historical_families": [
+      "repeated_target",
+      "input_subject_burst"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "reported_result",
+    "historical_families": [
+      "service_health"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "request_span",
+    "historical_families": [
+      "request_latency"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "milliseconds",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "response_numeric",
+    "historical_families": [
+      "response_content_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "numeric_value",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "response_shape",
+    "historical_families": [
+      "response_schema_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_latency",
+    "historical_families": [
+      "service_health"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "milliseconds",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_mix",
+    "historical_families": [
+      "service_mix"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_population",
+    "historical_families": [
+      "service_population"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distinct_userids",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "CURRENT_COVERAGE_CERTIFICATE_OR_EXACT_SIGNAL_REQUESTS",
+    "coverage": "VALID_METADATA_IDENTITY",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_rate",
+    "historical_families": [
+      "service_volume"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "logical_requests",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "CURRENT_COVERAGE_CERTIFICATE_OR_EXACT_SIGNAL_REQUESTS",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_sequence",
+    "historical_families": [
+      "service_sequence",
+      "journey_profile_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "rare_transition_fraction",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "TRAIN_TRANSITIONS_AND_CALIBRATION_TRANSITIONS",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_traversal",
+    "historical_families": [
+      "service_traversal"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distinct_services",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "service_workflow",
+    "historical_families": [
+      "service_workflow_change",
+      "service_health"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "shared_targets",
+    "historical_families": [
+      "multi_session_target"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "SERVICE",
+    "unit": "distinct_userids_per_target",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "JOINT_IDENTITY_TARGET",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "target_diversity",
+    "historical_families": [
+      "subject_enumeration",
+      "typed_target_diversity",
+      "input_subject_burst"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distinct_targets",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "timing_regularization",
+    "historical_families": [
+      "timing_regularization"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "gap_cv",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  },
+  {
+    "method": "workflow_change",
+    "historical_families": [
+      "workflow_change"
+    ],
+    "origin": "HISTORICAL_CRITERIA",
+    "entity": "ACTOR",
+    "unit": "distribution_distance",
+    "prerequisites": [
+      "COMPLETE_SOURCE",
+      "DATED_BOUND_FEATURES",
+      "EXACT_ENTITY",
+      "PAST_ONLY_COMPATIBLE_REFERENCE"
+    ],
+    "evidence": "EXACT_SERVICE_FIELD_ENTITY_PERIOD_AND_REVISION",
+    "coverage": "METHOD_FEATURE_INTERSECTION",
+    "reference_units": "EFFECTIVE_WINDOWS_AND_PROFILES",
+    "security_acceptance_required": false,
+    "synthetic_acceptance": "REGRESSION_ORACLE",
+    "production_accuracy": "NOT_EVALUATED",
+    "production_capacity": "NOT_EVALUATED"
+  }
+]

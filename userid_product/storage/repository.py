@@ -217,8 +217,8 @@ class Repository:
             return 0
         seeds = sorted(source_windows)
         if not reference_only:
-            self.conn.execute("""UPDATE userid.windows SET revision=revision+1,dirty_version=dirty_version+1
-                WHERE source_scope=%s AND start_ns=ANY(%s)""", (source_scope,seeds))
+            self.conn.execute("""UPDATE userid.windows SET dirty_since_ns=CASE WHEN dirty_version=acked_version THEN %s ELSE dirty_since_ns END,revision=revision+1,dirty_version=dirty_version+1
+                WHERE source_scope=%s AND start_ns=ANY(%s)""", (time.time_ns(),source_scope,seeds))
         dependents = self.conn.execute("""WITH RECURSIVE affected(start_ns) AS (
             SELECT unnest(%s::bigint[]) UNION SELECT d.consumer_window_ns FROM userid.analysis_dependencies d
             JOIN affected a ON d.reference_window_ns=a.start_ns WHERE d.source_scope=%s)
@@ -227,7 +227,7 @@ class Repository:
             raise StorageError("DIRTY_WINDOW_BUDGET")
         keys = [r["start_ns"] for r in dependents if r["start_ns"] not in source_windows]
         if keys:
-            self.conn.execute("UPDATE userid.windows SET dirty_version=dirty_version+1 WHERE source_scope=%s AND start_ns=ANY(%s)", (source_scope,keys))
+            self.conn.execute("UPDATE userid.windows SET dirty_since_ns=CASE WHEN dirty_version=acked_version THEN %s ELSE dirty_since_ns END,dirty_version=dirty_version+1 WHERE source_scope=%s AND start_ns=ANY(%s)", (time.time_ns(),source_scope,keys))
         count = self.conn.execute("""SELECT count(*) AS n FROM (SELECT 1 FROM userid.windows WHERE source_scope=%s
             AND dirty_version>acked_version LIMIT %s) q""", (source_scope,self.limits.dirty_windows+1)).fetchone()["n"]
         if count > self.limits.dirty_windows:
@@ -292,7 +292,9 @@ class Repository:
             existing = self._existing(source_scope,incoming)
             prepared = []
             late = []
-            touched = {start} if old_window is None or old_window["quarantine"] != batch.quarantine else set()
+            # A changed capture certificate is itself new coverage evidence,
+            # even when an extra document leaves the logical Behavior unchanged.
+            touched = {start}
             merged_bytes = 0
             for rid,state in incoming.items():
                 previous = existing.get(rid)
@@ -329,10 +331,14 @@ class Repository:
             self.conn.execute("""UPDATE userid.sources SET next_ns=%s,publication_epoch=publication_epoch+1,
                 source_epoch=source_epoch+1 WHERE source_scope=%s""", (watermark,source_scope))
             self._fault(fault,"before_commit")
+        from .observations import record
+        windows=self.conn.execute("SELECT start_ns,revision FROM userid.windows WHERE source_scope=%s AND start_ns=ANY(%s)",
+            (source_scope,sorted(touched|{start}))).fetchall()
+        observed=record(self,source_scope,[(r["start_ns"],r["revision"]) for r in windows])
         return dict(status="PUBLISHED",source_scope=source_scope,next_ns=str(watermark),publication_epoch=source["publication_epoch"]+1,
                     source_epoch=source["source_epoch"]+1,changed_behaviors=sum(p["changed"] for p in prepared)+len(expired),
                     late_requests=len(late),sealed_requests=sealed,expired_requests=len(expired),invalidated_windows=invalidated,
-                    purged_document_hashes=purged,capture_revision=capture_revision)
+                    purged_document_hashes=purged,capture_revision=capture_revision,committed_at_ns=str(observed) if observed else None)
 
     def maintain(self, source_scope, *, expected_publication_epoch):
         bounded_int(expected_publication_epoch,0,2**31-1,"PUBLICATION_EPOCH_INVALID")
@@ -366,8 +372,26 @@ class Repository:
             row = self.conn.execute("SELECT body FROM userid.behavior_history WHERE source_scope=%s AND behavior_key=%s AND revision=%s",(source_scope,behavior_key,revision)).fetchone()
         return row["body"] if row else None
 
-    def select_work(self, source_scope):
+    def select_work(self, source_scope, *, model_version=None, summary_version=None):
         identity.scope(source_scope)
+        if model_version is not None:
+            from .protocol import version
+            version(model_version);version(summary_version)
+            # One persisted item per tick, oldest first. Restart can rediscover
+            # unfinished model upgrades without an in-memory rebuild queue.
+            with self.transaction():
+                self._lock(source_scope)
+                row = self.conn.execute("""SELECT w.start_ns,w.revision,w.dirty_version,w.acked_version
+                    FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
+                    WHERE w.source_scope=%s AND w.revision>0 AND
+                    (w.dirty_version>w.acked_version OR a.model_version IS DISTINCT FROM %s
+                     OR a.summary_version IS DISTINCT FROM %s) ORDER BY w.start_ns LIMIT 1 FOR UPDATE OF w""",
+                    (source_scope,model_version,summary_version)).fetchone()
+                if row and row["dirty_version"]==row["acked_version"]:
+                    row["dirty_version"]+=1
+                    self.conn.execute("UPDATE userid.windows SET dirty_since_ns=%s,dirty_version=%s WHERE source_scope=%s AND start_ns=%s",
+                        (time.time_ns(),row["dirty_version"],source_scope,row["start_ns"]))
+                return {k:str(row[k]) if k=="start_ns" else row[k] for k in ("start_ns","revision","dirty_version")} if row else None
         row = self.conn.execute("""SELECT start_ns,revision,dirty_version FROM userid.windows
             WHERE source_scope=%s AND dirty_version>acked_version ORDER BY start_ns LIMIT 1""",(source_scope,)).fetchone()
         return dict(row,start_ns=str(row["start_ns"])) if row else None
@@ -380,7 +404,7 @@ class Repository:
         start = aligned(start_ns)
         with self.transaction():
             self._lock(source_scope)
-            row = self.conn.execute("UPDATE userid.windows SET dirty_version=dirty_version+1 WHERE source_scope=%s AND start_ns=%s RETURNING dirty_version",(source_scope,start)).fetchone()
+            row = self.conn.execute("UPDATE userid.windows SET dirty_since_ns=CASE WHEN dirty_version=acked_version THEN %s ELSE dirty_since_ns END,dirty_version=dirty_version+1 WHERE source_scope=%s AND start_ns=%s RETURNING dirty_version",(time.time_ns(),source_scope,start)).fetchone()
             if row is None:
                 raise StorageError("PUBLISHED_WINDOW_REQUIRED")
             self._invalidate(source_scope,{start},reference_only=True)

@@ -132,6 +132,12 @@ def _features(features):
     for direction in ("input", "output"):
         component = features[direction]
         snapshot = component["data"].get("feature_snapshot")
+        raw=component["data"].get("inquiry_values_v1",{}).get("values",{})
+        for axis,values in raw.items():
+            for item in values:
+                value=item["value"].strip() if isinstance(item["value"],str) else item["value"]
+                token=hashlib.sha256(json.dumps(value,ensure_ascii=False).encode()).hexdigest()
+                require(token==component["data"].get("inquiry_subjects_v1",{}).get(axis),"subject_value_token_mismatch")
         catalog = component["data"].get("numeric_paths_v1")
         if catalog is not None:
             require(snapshot is not None and set(catalog["paths"]) == set(snapshot["numeric"]),
@@ -165,7 +171,7 @@ def _features(features):
         if any(component["eligibility"].values()):
             require(component["status"] in ("AVAILABLE", "PARTIAL")
                     and component["observed_at_ns"] is not None
-                    and component["basis"] in ("PUBLIC_API", "BUSINESS_SQL", "REVIEWED_PROVIDER"),
+                    and component["basis"] in ("PUBLIC_API", "BUSINESS_SQL", "REVIEWED_PROVIDER", "REQUESTED_DISPATCH"),
                     "eligible_component_needs_dated_bound_evidence")
     require(not features["account_eligible"] or features["actor_eligible"],
             "account_eligibility_requires_actor")
@@ -221,7 +227,13 @@ def _analysis(record):
             require(record["method"] in ("access_denied_attempts", "invalid_session_attempts"),
                     "engineering_floor_policy_not_defined_for_method")
         if record["status"] == "ANOMALY":
-            require(record["witnesses"], "anomaly_needs_versioned_witness")
+            coverage=record["details"].get("coverage_evidence")
+            require(record["witnesses"] or coverage is not None, "anomaly_needs_versioned_witness")
+            if coverage is not None:
+                require(record["observed"]==0 and record["details"]["lower_is_anomalous"]
+                    and record["method"] in ("service_rate","actor_population","service_population")
+                    and (coverage["source_scope"],coverage["window_start_ns"],coverage["window_end_ns"])==
+                        (record["source_scope"],record["window_start_ns"],record["window_end_ns"]),"coverage_evidence_mismatch")
     require(record["finding_key"] == finding_key(record), "finding_key_mismatch")
 
 
@@ -358,6 +370,11 @@ def validate_record(record):
         business=observations["business"]
         require(business["status"]!="OBSERVED" or (all(business[k] is not None for k in ("provider","code","reported_class","observed_at_ns"))
                 and int(business["observed_at_ns"])<=known),"reported_business_needs_dated_provenance")
+        component=features["input"]
+        if component["basis"]=="REQUESTED_DISPATCH":
+            require(attempt is not None and attempt["kind"] in ("ACCESS_DENIED","RATE_LIMIT")
+                and attempt["requested_service"]==component["data"].get("requested_service"),
+                "requested_input_requires_typed_destination")
         if attempt is not None:
             pairs = {"ACCESS_DENIED": ("G00010", "UserAccessObjectsDoesNotContainAccessObject"),
                      "INVALID_SESSION": ("G00002", "SessionIsNotValid"),
@@ -371,7 +388,8 @@ def validate_record(record):
                     "attempt_needs_matching_public_completion")
             require(not any(features[k] for k in ("actor_eligible", "account_eligible", "service_eligible", "result_eligible"))
                     and not any(features[d]["eligibility"][k] for d in ("input", "output")
-                                for k in ("targets", "numeric", "shape")),
+                                for k in ("targets", "numeric", "shape")
+                                if not (d=="input" and k=="targets" and features[d]["basis"]=="REQUESTED_DISPATCH")),
                     "terminal_refusal_is_not_executed_business")
     elif kind == "AnalysisResult":
         _analysis(record)

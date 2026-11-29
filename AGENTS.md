@@ -1,12 +1,11 @@
 # Current owner assignment 2026-11-29
 
-WP00 through WP05 were integrated in PRs 91–97; the current base is
-6e4b301d8364485f89bdbf9803ac9753fff51fbc. The owner supplied the independent
-repair review and authorizes continuing the first repair package **R01–R03**:
-live overlap at the publication boundary, collision-free bounded numeric paths,
-and exact analysis input/result validation before ACK. Read the current roadmap,
-MASTER_PLAN_FA and CR-007 in COORDINATION_FA. R04–R17 remain open; do not equate
-this package with AD accuracy or production acceptance.
+WP00 through WP05 and R01–R03 were integrated in PRs 91–98. The current base is
+84beadcb45b334df628e714c1b2bde41689fab44. The owner authorizes finishing the
+remaining R04–R17 corrections and preparing a consolidated evaluator handoff.
+Read the current roadmap, MASTER_PLAN_FA and CR-008 in COORDINATION_FA. Report
+synthetic regression completion separately from independent production accuracy,
+capacity, private replay, real server recovery and cutover, which remain NOT_RUN.
 
 - Implement and test in an independent branch; publish and merge after passing
   CI under the existing owner authorization. Keep the schema, validator, synthetic

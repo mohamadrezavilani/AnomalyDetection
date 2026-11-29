@@ -75,6 +75,15 @@ class BrowserWeb(WebFixture,unittest.TestCase):
             expect(page.locator("main")).to_contain_text("synthetic browser review")
             self.assertEqual(errors,[])
 
+    def test_r11_requested_water_service_filter_shows_access_refusal(self):
+        from . import test_userid_web_pg as native
+        native.NativeWeb.test_r11_refusal_destination_is_visible_with_service_filter_and_rebuild(self)
+        with self.browser() as page:
+            page.goto("/cases?date="+DATE+"&service=Services.v1/WaterBills")
+            expect(page.locator('[name="service"]')).to_have_value("Services.v1/WaterBills")
+            expect(page.locator("tbody")).to_contain_text(UID)
+            expect(page.locator("tbody")).to_contain_text("رد دسترسی")
+
     def test_stale_browser_form_is_rejected_after_late_publication(self):
         self.seed()
         with self.browser() as page:

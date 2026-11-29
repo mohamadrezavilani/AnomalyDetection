@@ -63,10 +63,103 @@ class NativeAnalysis(unittest.TestCase):
         self.assertGreater(self.db.conn.execute("SELECT count(*) AS n FROM userid.analysis_entities WHERE source_scope=%s",(self.scope,)).fetchone()["n"],0)
         self.assertEqual(run_one(self.repo,self.scope)["status"],"IDLE")
 
+    def test_r15_model_upgrade_rebuilds_oldest_first_and_resumes_after_reconnect(self):
+        old=replace(self.policy,mad_multiplier=5.)
+        for index in range(3):
+            self.publish(self.rows(start=T+index*FIVE,first=index*100+1),start=T+index*FIVE)
+            self.assertEqual(run_one(self.repo,self.scope,old)["status"],"ANALYSIS_COMMITTED")
+        self.assertIsNone(self.repo.select_work(self.scope))
+        first=run_one(self.repo,self.scope,self.policy)
+        self.assertEqual(first["window_start_ns"],str(T))
+        self.db.close();self.db=self.open();self.repo=Repository(self.db)
+        receipts=[]
+        for _ in range(10):
+            receipt=run_one(self.repo,self.scope,self.policy);receipts.append(receipt)
+            if receipt["status"]=="IDLE":break
+        self.assertEqual(receipts[-1]["status"],"IDLE")
+        self.assertNotIn("REFERENCE_REBUILD_REQUIRED",[r["status"] for r in receipts])
+        models=self.db.conn.execute("SELECT DISTINCT model_version FROM userid.analysis_windows WHERE source_scope=%s",(self.scope,)).fetchall()
+        self.assertEqual(models,[dict(model_version=self.policy.model_version)])
+
+    def test_r09_identical_reanalysis_keeps_finding_revision_and_operator_feedback(self):
+        self.warm();at=T+12*FIVE;self.publish(self.rows(30,start=at,unique=True,first=2000),start=at)
+        run_one(self.repo,self.scope)
+        original=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND body->'details'->>'horizon_windows'='1'",(self.scope,)).fetchone()["body"]
+        self.repo.add_feedback(self.scope,original["finding_key"],original["finding_revision"],"CONFIRMED","synthetic stable review",reviewer="fixture")
+        self.repo.request_reanalysis(self.scope,str(at));run_one(self.repo,self.scope)
+        current=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND finding_key=%s",(self.scope,original["finding_key"])).fetchone()["body"]
+        self.assertEqual(current["finding_revision"],original["finding_revision"])
+        notes=self.db.conn.execute("SELECT finding_revision FROM userid.feedback WHERE source_scope=%s",(self.scope,)).fetchall()
+        self.assertEqual(notes,[dict(finding_revision=original["finding_revision"])])
+
+    def test_r10_reference_reads_are_batched_and_unrelated_publication_keeps_result(self):
+        self.warm();at=T+12*FIVE
+        self.publish(self.rows(start=at,first=2000),start=at)
+        work=self.snapshot(at);result=evaluate(work)
+        self.assertEqual(work.read_stats[4],5)
+        self.publish(self.rows(start=at+FIVE,first=9000),start=at+FIVE)
+        receipt=self.repo.commit_analysis(work,result.summary,result.findings,entities=result.entities)
+        stored=self.db.conn.execute("SELECT summary FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s",(self.scope,at)).fetchone()["summary"]
+        self.assertEqual(stored,result.summary)
+        depth=self.db.conn.execute("SELECT count(*) AS n FROM userid.windows WHERE source_scope=%s AND dirty_version>acked_version",(self.scope,)).fetchone()["n"]
+        print(json.dumps(dict(stage="R10_BATCHED_REFERENCE_METRICS",reference_windows=len(work.references),
+            previous_data_queries=4+len(work.references),current_data_queries=work.read_stats[4],
+            lock_seconds=receipt["lock_seconds"],lock_wait_seconds=receipt["lock_wait_seconds"],pending_windows=depth,equal_result=True)))
+
+    def test_r13_durable_success_receipt_is_created_only_after_the_result_commit(self):
+        self.publish(self.rows())
+        before=self.db.conn.execute("SELECT kind FROM userid.commit_observations WHERE source_scope=%s",(self.scope,)).fetchall()
+        self.assertEqual(before,[dict(kind="PUBLICATION")])
+        def fail(stage):
+            if stage=="before_commit":raise RuntimeError("synthetic commit failure")
+        with self.assertRaises(RuntimeError):run_one(self.repo,self.scope,fault=fail)
+        self.assertEqual(self.db.conn.execute("SELECT count(*) AS n FROM userid.commit_observations WHERE source_scope=%s AND kind='ANALYSIS'",(self.scope,)).fetchone()["n"],0)
+        receipt=run_one(self.repo,self.scope)
+        pairs=self.db.conn.execute("SELECT kind,observed_at_ns,window_revision FROM userid.commit_observations WHERE source_scope=%s ORDER BY observed_at_ns",(self.scope,)).fetchall()
+        self.assertEqual([r["kind"] for r in pairs],["PUBLICATION","ANALYSIS"])
+        self.assertEqual(pairs[0]["window_revision"],pairs[1]["window_revision"])
+        self.assertEqual(str(pairs[1]["observed_at_ns"]),receipt["committed_at_ns"])
+        self.assertGreaterEqual(pairs[1]["observed_at_ns"],pairs[0]["observed_at_ns"])
+
+    def test_r07_metadata_userid_survives_session_rotation_across_windows(self):
+        policy=replace(self.policy,minimum_windows=3,minimum_samples=1,minimum_current=1,horizons=(2,))
+        for w in range(8):
+            at=T+w*FIVE;rows=[]
+            for n in range(5 if w>=6 else 1):
+                rid=1+w*100+n;offset=(FIVE-(5-n)*1_000_000_000) if w==6 else (n+1)*1_000_000_000
+                target=str(w*5+n) if w>=6 else "ordinary"
+                root=hit(rid=rid,doc=f"{rid}-root",start=at)
+                inp=hit(rid=rid,doc=f"{rid}-input",start=at,message='Input:'+json.dumps(dict(Session="session-"+str(w),Parameters=dict(Identifier=target))))
+                for row in (root,inp):row["_source"]["@timestamp"]=iso(at+offset)
+                rows += [root,inp]
+            self.publish(rows,start=at);run_one(self.repo,self.scope,policy)
+        record=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND window_ns=%s AND body->>'method'='target_diversity' AND body->'details'->>'horizon_windows'='2'",(self.scope,T+7*FIVE)).fetchone()["body"]
+        self.assertEqual(record["observed"],10)
+        self.assertEqual(len(record["witnesses"]),10)
+
+    def test_r17_snapshot_applies_byte_limit_during_streaming(self):
+        import tracemalloc
+        rows=[]
+        for n in range(20):
+            rows += [hit(rid=n+1,doc=f"{n}-root"),hit(rid=n+1,doc=f"{n}-input",message='Input:'+json.dumps(dict(Parameters=dict(Identifier=str(n)+"x"*5000))))]
+        self.publish(rows)
+        cap=32000
+        limits=replace(StorageLimits(),extraction=replace(StorageLimits().extraction,total_state_bytes=cap))
+        limited=Repository(self.db,limits=limits)
+        tracemalloc.start()
+        try:
+            with self.assertRaisesRegex(StorageError,"SNAPSHOT_BYTES_BUDGET"):
+                limited.snapshot(self.scope,str(T),model_version=self.policy.model_version,summary_version=SUMMARY_VERSION,include_entities=True)
+            _,peak=tracemalloc.get_traced_memory()
+        finally:tracemalloc.stop()
+        self.assertLess(peak,2_000_000)
+        print(json.dumps(dict(stage="R17_MEMORY_BOUND",budget_bytes=cap,python_peak_bytes=peak,source_requests=20)))
+        self.assertIsNotNone(self.repo.select_work(self.scope))
+
     def test_statistical_enumeration_is_reachable_through_real_extraction(self):
         self.warm();at=T+12*FIVE;self.publish(self.rows(30,start=at,unique=True,first=2000),start=at)
         result=run_one(self.repo,self.scope);self.assertGreater(result["findings"],0)
-        finding=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND is_current",(self.scope,)).fetchone()["body"]
+        finding=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND body->'details'->>'horizon_windows'='1' AND is_current",(self.scope,)).fetchone()["body"]
         self.assertEqual(finding["observed"],30);self.assertEqual(finding["reference"]["windows"],12)
         self.assertEqual(finding["details"]["reference_mode"],"PERSONAL")
 
@@ -91,7 +184,7 @@ class NativeAnalysis(unittest.TestCase):
     def test_late_identity_conflict_retracts_actor_alert_and_preserves_feedback_and_summary_pin(self):
         self.warm();at=T+12*FIVE;rows=self.rows(30,start=at,unique=True,first=2000);self.publish(rows,start=at)
         run_one(self.repo,self.scope)
-        old=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND is_current",(self.scope,)).fetchone()["body"]
+        old=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND body->>'method'='target_diversity' AND body->'details'->>'horizon_windows'='1' AND is_current",(self.scope,)).fetchone()["body"]
         self.repo.add_feedback(self.scope,old["finding_key"],old["finding_revision"],"CONFIRMED","synthetic-review",reviewer="test-reviewer")
         old_history=self.db.conn.execute("SELECT body_hash FROM userid.analysis_entity_history WHERE source_scope=%s AND start_ns=%s ORDER BY entity_id",(self.scope,at)).fetchall()
         conflicts=[hit("99",rid=2000+n,doc=f"conflict-{n}",start=at,message="Input:{}") for n in range(30)]
@@ -123,10 +216,10 @@ class NativeAnalysis(unittest.TestCase):
             self.repo.commit_analysis(work,result.summary,result.findings,entities=result.entities)
         self.assertIsNotNone(self.repo.select_work(self.scope))
 
-    def test_new_source_publication_rejects_inflight_result(self):
+    def test_unrelated_future_publication_preserves_inflight_result(self):
         self.publish(self.rows());work=self.snapshot(T);result=evaluate(work)
         self.publish(self.rows(start=T+FIVE,first=100),start=T+FIVE)
-        with self.assertRaises(StaleFence):self.repo.commit_analysis(work,result.summary,result.findings,entities=result.entities)
+        self.assertEqual(self.repo.commit_analysis(work,result.summary,result.findings,entities=result.entities)["status"],"ANALYSIS_COMMITTED")
 
     def test_entity_budget_exhaustion_does_not_ack_or_truncate(self):
         self.publish(self.rows());work=self.snapshot(T);result=evaluate(work)

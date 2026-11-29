@@ -68,13 +68,17 @@ def history_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambd
     if job is None:
         raise RuntimeErrorCode("HISTORY_RANGE_REQUIRED")
     path = cfg.data / "history.json"
-    state = read(path, dict(job=job, next_ns=job["start_ns"], attempts=0, complete=False))
+    state = read(path, dict(job=job, next_ns=job["start_ns"], attempts=0, complete=False,
+        counts=dict(published=0,corrected=0,unchanged=0,discarded=0,discarded_requests=0,processed=0),receipts={},coverage_known=True))
+    state.setdefault("coverage_known", "counts" in state or state["next_ns"]==job["start_ns"])
     if state.get("job") != job:
         raise RuntimeErrorCode("HISTORY_JOB_CHANGED_REPREPARE")
     if state["complete"] or int(state["next_ns"]) >= int(job["end_ns"]):
         state["complete"] = True
         save(path, state)
-        return dict(status="COMPLETE")
+        counts=state.get("counts")
+        return dict(status="COMPLETE_WITH_EXCEPTIONS" if not counts or counts["discarded"] or counts.get("discarded_requests",0) or not state["coverage_known"] else "COMPLETE",
+            history_complete=True,counts=counts,coverage_known=state["coverage_known"])
     before = repository.source_status(cfg.scope)
     # The core cursor never jumps or rewinds. Initial catch-up is forward ingest;
     # a history job only revisits an explicit, already-covered finite interval.
@@ -88,9 +92,21 @@ def history_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambd
     save(path, state)
     at = int(state["next_ns"])
     receipt = capture(cfg, repository, at, history=True, reader_factory=reader_factory, stopped=stopped)
+    category={"PUBLISHED":"published","REPLAY_UNCHANGED":"unchanged","LATE_WINDOW_DISCARDED":"discarded"}.get(receipt["status"])
+    if category is None:raise RuntimeErrorCode("HISTORY_RECEIPT_UNRECOGNIZED")
+    counts=state.setdefault("counts",dict(published=0,corrected=0,unchanged=0,discarded=0,discarded_requests=0,processed=0))
+    receipts=state.setdefault("receipts",{})
+    if str(at) not in receipts:
+        counts[category]+=1
+        counts["processed"]+=1
+        counts["corrected"]+=receipt.get("changed_behaviors",0)
+        counts["discarded_requests"]+=receipt.get("late_requests",0)
+        if state["attempts"]>1 and category=="unchanged":state["coverage_known"]=False
+        receipts[str(at)]=category
     state.update(next_ns=str(at + FIVE), attempts=0, complete=at + FIVE >= int(job["end_ns"]))
     save(path, state)
-    return dict(receipt, window_start_ns=str(at), history_complete=state["complete"])
+    return dict(receipt, window_start_ns=str(at), history_complete=state["complete"],counts=counts,coverage_known=state["coverage_known"],
+        completion_status=("COMPLETE_WITH_EXCEPTIONS" if counts["discarded"] or counts["discarded_requests"] or not state["coverage_known"] else "COMPLETE") if state["complete"] else None)
 
 
 def work(lease):
@@ -113,11 +129,15 @@ def work(lease):
                 # Keep heartbeat records small and free of evidence/identity.
                 safe = {k: v for k, v in receipt.items() if k in (
                     "status", "window_start_ns", "next_ns", "changed_behaviors", "late_requests",
-                    "findings", "decisions", "recheck", "history_complete")}
-                lease.update(state="IDLE" if receipt["status"] == "IDLE" else "RUNNING",
-                             last_result=safe, last_success_ns=time.time_ns(), failure=None, retry=0)
+                    "findings", "decisions", "recheck", "history_complete", "counts", "completion_status", "committed_at_ns", "coverage_known")}
+                success={}
+                if receipt["status"]=="ANALYSIS_COMMITTED":
+                    success=dict(last_success_ns=time.time_ns(),last_ack_ns=receipt.get("committed_at_ns"))
+                elif receipt["status"]=="PUBLISHED":success=dict(last_receive_ns=receipt.get("committed_at_ns"))
+                waiting=receipt["status"] in ("IDLE","REFERENCE_REBUILD_REQUIRED") or receipt["status"].startswith("WAITING")
+                lease.update(state="WAITING" if waiting else "RUNNING",last_result=safe,failure=None,retry=0,**success)
                 if receipt["status"] == "COMPLETE" or receipt.get("history_complete"):
-                    return "COMPLETE"
+                    return receipt.get("completion_status",receipt["status"])
                 if receipt["status"] in ("IDLE", "REFERENCE_REBUILD_REQUIRED") or receipt["status"].startswith("WAITING"):
                     lease.stop.wait(1)
             except StaleFence:

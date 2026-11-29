@@ -441,6 +441,61 @@
         },
         "counts": {
           "$ref": "#/$defs/Counters"
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "es_documents": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "logical_requests": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "quarantined_records": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "service_requests": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "identified_service_requests": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "es_documents",
+                "logical_requests",
+                "quarantined_records",
+                "service_requests",
+                "identified_service_requests"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [
@@ -613,6 +668,63 @@
                   "type": "null"
                 }
               ]
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "windows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "oldest_window_ns": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9]+$"
+                },
+                "wait_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "windows",
+                "oldest_window_ns"
+              ],
+              "additionalProperties": false
+            },
+            "telemetry": {
+              "type": "object",
+              "properties": {
+                "samples": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "p95_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "last_ack_ns": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9]+$"
+                }
+              },
+              "required": [
+                "samples",
+                "p95_seconds",
+                "last_ack_ns"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
