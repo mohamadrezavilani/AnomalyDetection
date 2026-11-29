@@ -4,7 +4,7 @@ from .engine import evaluate
 
 
 def run_one(repository,source_scope,policy=Policy(),*,fault=None):
-    selected=repository.select_work(source_scope)
+    selected=repository.select_work(source_scope,model_version=policy.model_version,summary_version=SUMMARY_VERSION)
     if selected is None:return dict(status="IDLE")
     work=repository.snapshot(source_scope,selected["start_ns"],model_version=policy.model_version,
         summary_version=SUMMARY_VERSION,reference_windows=policy.reference_windows,include_entities=True)

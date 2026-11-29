@@ -68,7 +68,7 @@ class PostgreSQLStorage(unittest.TestCase):
             cursor += FIVE
 
     def test_migration_is_repeatable_and_instance_guard_is_fail_closed(self):
-        self.assertEqual(self.db.migrate()["migrations"],[1,2,3])
+        self.assertEqual(self.db.migrate()["migrations"],[1,2,3,4])
         with self.assertRaisesRegex(StorageError,"INSTANCE_OR_CONTRACT"):
             self.open(instance="another-instance")
 
@@ -407,7 +407,7 @@ class PostgreSQLStorage(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"migration-injected"):
                 db.migrate(fault=fail)
             self.assertIsNone(db.conn.execute("SELECT to_regclass('userid.instance') AS t").fetchone()["t"])
-            self.assertEqual(db.migrate()["migrations"],[1,2,3])
+            self.assertEqual(db.migrate()["migrations"],[1,2,3,4])
         finally:
             db.close()
 
@@ -431,7 +431,7 @@ class PostgreSQLStorage(unittest.TestCase):
             finally:
                 db.close()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2,3],[1,2,3]])
+            self.assertEqual(list(pool.map(migrate,range(2))),[[1,2,3,4],[1,2,3,4]])
 
     def test_evaluated_actor_finding_cannot_claim_another_user(self):
         self.publish([hit()])
@@ -442,7 +442,7 @@ class PostgreSQLStorage(unittest.TestCase):
         result.update(actor_key="d"*64,entity_key="d"*64)
         from contracts.userid.validate import finding_key
         result["finding_key"] = finding_key(result)
-        with self.assertRaisesRegex(StorageError,"ACTOR_ATTRIBUTION_INVALID"):
+        with self.assertRaisesRegex(StorageError,"WITNESS_DOES_NOT_SUBSTANTIATE_SIGNAL"):
             self.repo.commit_analysis(work,{},[result])
 
     def test_storage_owns_its_commit_instead_of_acknowledging_an_outer_transaction(self):

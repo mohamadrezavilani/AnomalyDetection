@@ -20,7 +20,7 @@ def js_distance(counts, baseline):
     if total<=0 or ref<=0:
         return None
     result=0.
-    for key in set(counts)|set(baseline):
+    for key in sorted(set(counts)|set(baseline)):
         p,q=counts.get(key,0)/total,baseline.get(key,0)/ref
         middle=(p+q)/2
         if p: result+=.5*p*math.log2(p/middle)
@@ -44,9 +44,9 @@ def distribution_test(current, history, *, minimum_windows=12, minimum_samples=3
 
 def vector(row):
     n=row["count"]
-    values=list(row["services"].values())
+    values=[row["services"][k] for k in sorted(row["services"])]
     return [math.log1p(n),math.log1p(len(values)),max(values,default=0)/max(n,1),
-            -sum((v/n)*math.log2(v/n) for v in values) if n else 0.]
+            -math.fsum((v/n)*math.log2(v/n) for v in values) if n else 0.]
 
 
 def timing(times):

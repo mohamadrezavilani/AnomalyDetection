@@ -16,7 +16,7 @@ from compact_behavior.version import verify
 from contracts.userid import CONTRACT_VERSION, FEATURE_VERSION, IDENTITY_POLICY_VERSION
 from contracts.userid.validate import key, validate_record
 from . import EXTRACTOR_VERSION, STATE_VERSION, OBSERVATIONS_VERSION
-from . import identity, source, observations, numeric
+from . import identity, source, observations, numeric, subjects
 
 PINNED_CONTENT_SHA256 = "1eeea74603931361c41a39679bb654cd164497cae549854f46f6739b1103a752"
 PINNED_ROLE_CATALOG_SHA256 = "05ebff4db5829cc2f72a73e2813dce3002f7afd26793c9efd61947d246005d92"
@@ -48,7 +48,8 @@ def without_session(value):
 
 def _packed_numeric(value, **kwargs):
     value = without_session(value)
-    return dict(payload.packed(value, **kwargs), userid_numeric_v1=numeric.extract(value))
+    return dict(payload.packed(value, **kwargs), userid_numeric_v1=numeric.extract(value),
+                userid_subject_values_v1=subjects.pack(value) if kwargs.get("inquiry_input") else {})
 
 
 @lru_cache(maxsize=1)
@@ -218,8 +219,32 @@ def _component(direction, body, facts, complete):
                 data[name] = (str(f[name]) if name == "postal_cache_returned_at_ns" else
                               {k: [str(at) for at in v] for k, v in f[name].items()} if name == "postal_contacts"
                               else deepcopy(f[name]))
+    if direction=="input" and flags["targets"] and f.get("inquiry_subjects_v1"):
+        data["inquiry_values_v1"]=subjects.project(entries,body["service_key"],f["inquiry_subjects_v1"],f.get("input_basis"))
     return dict(status=status, basis=basis, observed_at_ns=str(at) if at is not None else None,
                 eligibility=flags, limitations=sorted(set(limitations)), data=data)
+
+
+def refusal_input(facts,attempt,at):
+    from compact_behavior import inquiry
+    service=attempt["requested_service"]
+    if service not in inquiry.ROUTES or at is None:return None
+    entries=[e for e in facts["inputs"] if e["basis"]=="public_api" and e["path"] in (security.DISPATCH,service)
+        and e["observed_at_ns"] is not None and e["observed_at_ns"]<=at]
+    if not entries or len({e["value_hash"] for e in entries})!=1 or any(e["direction"]=="inputs" for e in facts.get("parse_errors",[])):
+        return None
+    entry=entries[0]
+    tokens=inquiry.subjects(service,service,"public_api",entry)
+    if not tokens:return None
+    snapshot=payload.feature(entry)
+    snapshot["numeric"]={}
+    snapshot["completeness"]["numeric"]=dict(complete=False,reasons=["REFUSAL_NON_TARGET_FEATURES_OUT_OF_SCOPE"])
+    snapshot["complete"]=False
+    eligible=snapshot["completeness"]["targets"]["complete"]
+    return dict(status="PARTIAL",basis="REQUESTED_DISPATCH",observed_at_ns=str(entry["observed_at_ns"]),
+        eligibility=dict(targets=eligible,numeric=False,shape=False),limitations=["REQUESTED_DISPATCH_TARGETS_ONLY","REFUSAL_NON_TARGET_FEATURES_OUT_OF_SCOPE"],
+        data=dict(feature_snapshot=snapshot,inquiry_subjects_v1=tokens,requested_service=service,
+            inquiry_values_v1=subjects.project(entries,service,tokens,"public_api")))
 
 
 def materialize(state, *, revision=1):
@@ -265,6 +290,9 @@ def materialize(state, *, revision=1):
                     result_eligible=bool(ordinary and f.get("result_eligible")),
                     input=_component("input", body, facts, ordinary),
                     output=_component("output", body, facts, ordinary))
+    if complete and attempt and attempt["kind"] in ("ACCESS_DENIED","RATE_LIMIT"):
+        requested=refusal_input(facts,attempt,at)
+        if requested is not None:features["input"]=requested
     code = body["result_code"] if body else None
     symbol = roots[0]["symbol"] or None if complete else None
     outcome = ("REPORTED_SUCCESS" if code == "G00000" and (symbol or "").lower() == "successful"

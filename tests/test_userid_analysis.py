@@ -45,7 +45,7 @@ class DetectorOracles(unittest.TestCase):
 
     def test_actor_and_service_rate_normal_then_burst(self):
         for count,status in ((12,"NORMAL"),(90,"ANOMALY")):
-            _,ds=self.run_case([behavior(1+a*1000+n,str(12+a),start=self.target,offset=(n+1)*1_000_000_000) for a in range(3) for n in range(count)])
+            _,ds=self.run_case([behavior(1+a*1000+n,str(12+a),start=self.target,offset=(n+1)*1_000_000_000) for a in range(3) for n in range(count)],refs=history(actors=4))
             for method in ("actor_rate","service_rate","peer_actor_rate"):
                 self.assertEqual(self.select(ds,method)[0]["status"],status)
 
@@ -201,7 +201,8 @@ class DetectorOracles(unittest.TestCase):
         batch,ds=self.run_case([])
         self.assertEqual(self.select(ds,"service_rate")[0]["status"],"ANOMALY")
         self.assertTrue(self.select(ds,"service_rate")[0]["details"]["lower_is_anomalous"])
-        self.assertTrue(self.select(ds,"service_rate")[0]["witnesses"])
+        self.assertFalse(self.select(ds,"service_rate")[0]["witnesses"])
+        self.assertIn("coverage_evidence",self.select(ds,"service_rate")[0]["details"])
 
     def test_service_traversal_and_service_mix_change(self):
         bodies=[behavior(n+1,start=self.target,service="Services.v1/GasBills" if n%2 else "Services.v1/WaterBills") for n in range(30)]
@@ -232,12 +233,16 @@ class DetectorOracles(unittest.TestCase):
         _,ds=self.run_case([provider(behavior(n+1,start=self.target),"NEW") for n in range(20)],refs)
         self.assertEqual(self.select(ds,"business_result")[0]["status"],"ANOMALY")
         self.assertEqual(self.select(ds,"reported_result")[0]["status"],"NORMAL")
+        _,ds=self.run_case([provider(behavior(n+1,start=self.target),"OLD") for n in range(20)],refs)
+        self.assertEqual(self.select(ds,"business_result")[0]["status"],"NORMAL")
 
     def test_reported_otp_result_is_an_explicit_proxy(self):
         route="Core.v1/LoginByOTP"
         refs=history(service=route)
         _,ds=self.run_case([behavior(n+1,start=self.target,service=route,code="G00003") for n in range(20)],refs)
         self.assertEqual(self.select(ds,"otp_result")[0]["status"],"ANOMALY")
+        _,ds=self.run_case([behavior(n+1,start=self.target,service=route) for n in range(20)],refs)
+        self.assertEqual(self.select(ds,"otp_result")[0]["status"],"NORMAL")
         _,ds=self.run_case([behavior(n+1,start=self.target,service="Core.v1/LoginByGoogle") for n in range(20)],history(service="Core.v1/LoginByGoogle"))
         self.assertEqual(self.select(ds,"otp_result")[0]["status"],"OUT_OF_SCOPE")
 
@@ -276,7 +281,7 @@ class DetectorOracles(unittest.TestCase):
         refs=[]
         for w in range(12):
             at=T+w*FIVE;bodies=[]
-            for actor in range(3):
+            for actor in range(4):
                 elapsed=1
                 for n in range(26):
                     elapsed+=5 if n%2 else 11
@@ -284,6 +289,12 @@ class DetectorOracles(unittest.TestCase):
             refs.append(reference(bodies,start=at))
         _,ds=self.run_case([behavior(n+1,start=self.target,offset=(n+1)*3_000_000_000) for n in range(26)],refs)
         self.assertEqual(self.select(ds,"timing_regularization")[0]["status"],"ANOMALY")
+        elapsed=1;normal=[]
+        for n in range(26):
+            elapsed+=5 if n%2 else 11
+            normal.append(behavior(n+1,start=self.target,offset=elapsed*1_000_000_000))
+        _,ds=self.run_case(normal,refs)
+        self.assertEqual(self.select(ds,"timing_regularization")[0]["status"],"NORMAL")
 
     def test_sequence_fit_and_calibration_are_causal_and_cover_new_user(self):
         refs=history(windows=36,actors=3,requests=22)
@@ -304,6 +315,8 @@ class DetectorOracles(unittest.TestCase):
         forest=self.select(ds,"isolation_forest")[0]
         self.assertEqual(forest["status"],"ANOMALY")
         self.assertEqual(forest["details"]["score_kind"],"ISOLATION_PATH_SCORE_NOT_PROBABILITY")
+        _,ds=self.run_case([behavior(n+1,"999",start=self.target,service="Services.synthetic/S"+str(n%2)) for n in range(15)],refs)
+        self.assertEqual(self.select(ds,"isolation_forest")[0]["status"],"NORMAL")
         _,ds=self.run_case([behavior(n+1,start=self.target) for n in range(20)],history(actors=20,requests=12))
         self.assertEqual(self.select(ds,"isolation_forest")[0]["status"],"INSUFFICIENT_DATA")
 

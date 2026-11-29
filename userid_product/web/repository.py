@@ -91,7 +91,7 @@ class Reader:
         missing=self.one("""SELECT 1 FROM userid.analysis_windows a LEFT JOIN userid.case_projection_windows p
             ON p.source_scope=a.source_scope AND p.window_ns=a.start_ns
             WHERE a.source_scope=%s AND a.start_ns>=%s AND a.start_ns<%s
-            AND (p.analysis_revision IS NULL OR p.analysis_revision<>a.revision) LIMIT 1""",
+            AND (p.analysis_revision IS NULL OR (p.analysis_revision<>a.revision OR p.projection_version<>2)) LIMIT 1""",
             (self.scope,int(filters.start_ns),int(filters.end_ns)))
         if missing:raise WebError("READ_MODEL_REBUILD_REQUIRED",503)
 
@@ -100,7 +100,7 @@ class Reader:
         w=self.one("""SELECT w.start_ns,w.end_ns,w.revision AS window_revision,w.dirty_version,w.acked_version,w.published_at_ns,
             w.certificate->>'source_records' AS source_records,a.revision AS analysis_revision,a.source_window_revision AS analyzed_source_revision,
             a.model_version AS analyzed_model,a.summary_version AS analyzed_summary,a.analyzed_at_ns,
-            a.summary->'health' AS health,a.summary->'reasons' AS reasons,a.summary->'counts' AS counts
+            a.summary->'health' AS health,a.summary->'reasons' AS reasons,a.summary->'counts' AS counts,a.summary->'coverage' AS coverage
             FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
             WHERE w.source_scope=%s ORDER BY w.start_ns DESC LIMIT 1""",(self.scope,))
         data=dict(source_epoch=epochs[0],read_epoch=epochs[1],expected_model_version=self.config.model_version,latest=None)
@@ -108,7 +108,21 @@ class Reader:
             data["latest"]=dict(start_ns=str(w["start_ns"]),end_ns=str(w["end_ns"]),published_at_ns=str(w["published_at_ns"]),
                 analyzed_at_ns=str(w["analyzed_at_ns"]) if w["analyzed_at_ns"] is not None else None,
                 source_records=int(w["source_records"]),analysis_revision=w["analysis_revision"],freshness=freshness(w,self.config),
-                health=w["health"] or {},reasons=w["reasons"] or {},counts=w["counts"] or {})
+                health=w["health"] or {},reasons=w["reasons"] or {},counts=w["counts"] or {},coverage=w["coverage"])
+        pending=self.one("""SELECT count(*) AS windows,min(start_ns) AS oldest_ns,min(dirty_since_ns) AS waiting_since_ns FROM
+            (SELECT w.start_ns,w.dirty_since_ns FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
+             WHERE w.source_scope=%s AND (w.dirty_version>w.acked_version OR a.model_version IS DISTINCT FROM %s)
+             ORDER BY w.start_ns LIMIT 500001) q""",(self.scope,self.config.model_version))
+        data["queue"]=dict(windows=pending["windows"],oldest_window_ns=str(pending["oldest_ns"]) if pending["oldest_ns"] is not None else None,wait_seconds=max(0.,(time.time_ns()-pending["waiting_since_ns"])/1e9) if pending["waiting_since_ns"] else None)
+        timing=self.one("""WITH pairs AS (SELECT a.start_ns,a.analysis_revision,a.observed_at_ns,
+            (a.observed_at_ns-p.observed_at_ns)/1e9 AS seconds FROM userid.commit_observations a
+            JOIN userid.commit_observations p ON p.source_scope=a.source_scope AND p.start_ns=a.start_ns
+            AND p.window_revision=a.window_revision AND p.kind='PUBLICATION'
+            WHERE a.source_scope=%s AND a.kind='ANALYSIS' AND a.observed_at_ns>=p.observed_at_ns
+            ORDER BY a.observed_at_ns DESC LIMIT 1000)
+            SELECT count(*) AS samples,percentile_cont(.95) WITHIN GROUP(ORDER BY seconds) AS p95_seconds,
+            (SELECT max(observed_at_ns) FROM userid.commit_observations WHERE source_scope=%s AND kind='ANALYSIS') AS last_ack_ns FROM pairs""",(self.scope,self.scope))
+        data["telemetry"]=dict(samples=timing["samples"],p95_seconds=timing["p95_seconds"],last_ack_ns=str(timing["last_ack_ns"]) if timing["last_ack_ns"] else None)
         return self.envelope("status",data)
 
     def cases(self,filters,cursor=None):
@@ -136,9 +150,9 @@ class Reader:
         exact_key(key)
         row=self.one(f"SELECT {CASE_COLUMNS} FROM userid.case_index c {CASE_JOINS} WHERE c.source_scope=%s AND c.case_key=%s",(self.scope,key))
         if row is None:raise WebError("CASE_NOT_FOUND",404)
-        marker=self.one("SELECT analysis_revision FROM userid.case_projection_windows WHERE source_scope=%s AND window_ns=%s",(self.scope,row["window_ns"]))
+        marker=self.one("SELECT analysis_revision,projection_version FROM userid.case_projection_windows WHERE source_scope=%s AND window_ns=%s",(self.scope,row["window_ns"]))
         actual=self.one("SELECT revision FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s",(self.scope,row["window_ns"]))
-        if marker is None or marker["analysis_revision"]!=actual["revision"]:raise WebError("READ_MODEL_REBUILD_REQUIRED",503)
+        if marker is None or marker["analysis_revision"]!=actual["revision"] or marker["projection_version"]!=2:raise WebError("READ_MODEL_REBUILD_REQUIRED",503)
         return row
 
     def finding_rows(self,key,limit,position=None):

@@ -135,11 +135,21 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - سازگاری: شماره مدل از کد تازه، از جمله numeric و extraction، مشتق می‌شود؛ نسخه‌های مرجع قبلی همچنان INCOMPATIBLE هستند. رفع زمان‌بندی بازسازی مدل قدیمی R15 است و در این بسته انجام نشده است. migration افزایشی لازم نیست؛ بازتحلیل/استقرار خودکار صورت نمی‌گیرد.
 - آزمون: بازتولید قبل از اصلاح در commit مبنا، سپس رگرسیون portable، PG16/18 در CI، صف واقعی/اتصال مجدد، دو پنجرهٔ عددی، عدم ACK روی mutation، Chromium، crash/restart و backup/restore مصنوعی. نتیجهٔ واقعی هر اجرا در PR و سند مشترک مالک ثبت می‌شود.
 
+## CR-008 — تکمیل اصلاحات R04 تا R17 برای ارزیابی مجدد
+
+- مرز: core v3 با جزئیات اختیاری reference_counts، service_role، coverage_evidence و inquiry_values_v1 تکمیل می‌شود. basis جدید REQUESTED_DISPATCH فقط ورودی هدفِ ردشدهٔ دارای مقصد اثبات‌شده را واجد شمارش می‌کند؛ flags اجرا/نتیجه خاموش می‌مانند. schema، validator و repair-examples.json همراه تولیدکننده/مصرف‌کننده تغییر می‌کنند. نصب مخلوط با consumer قدیمی مجاز نیست.
+- تصمیم: منبع کاملاً قرنطینه با صفر واقعی یکی نیست؛ پوشش مشترک با اشتراک شروط همان درخواست سنجیده می‌شود. شاهد دقیقِ روش/خدمت/محور/افق/نسخه الزامی است. گواه صفر به گواه جاری و نبود درخواست مؤثر متصل است؛ hash-only به مقدار اصلی تبدیل نمی‌شود.
+- مدل: encoding و کد تازه fingerprint تازه دارند. صف ارتقای مدل در DB و تک‌پنجره‌ای/قدیمی‌ترین اول ادامه‌پذیر است. افق پیش‌فرض ۲۸ روز و شرط مستقل دورهٔ بلند سه دوره/سه درخواست است؛ نتایج واقعی و ظرفیت هنوز پذیرفته نیستند. peer_rates شناسهٔ actor دارد تا کاربر از cohort خودش کنار گذاشته شود.
+- storage: migration 004 فقط UserID را توسعه می‌دهد؛ dirty_since_ns، projection_version و commit_observations را اضافه می‌کند. ACK با پنجره/مرجع مؤثر fence می‌شود؛ epoch سراسری تشخیصی است. snapshot تحت سقف صفحه/ردیف/بایت و entityهای مرجع با یک query خوانده می‌شوند. hash محتوای مراجع پیش از قفل و hash DB زیر قفل تطبیق می‌یابد؛ SQL 001 تا 003 ثابت است.
+- مشاهده: receipt پس از commit جدا ثبت می‌شود؛ نبود آن، latency نامعلوم است. p95 فقط از جفت receipt همان پنجره و source revision و حداکثر ۱۰۰۰ جفت اخیر ساخته می‌شود. زمان heartbeat یا تحلیلِ قبل از commit به‌جای ACK استفاده نمی‌شود. شکست telemetry، ACK موفق قبلی را به شکست محصول تبدیل نمی‌کند.
+- runtime: history کامل‌شدن پیمایش را از correction/replay/discard/unknown جدا می‌کند. freeze پیش از mutation همهٔ مالکیت‌ها را بررسی می‌کند و journal پایدار دارد؛ resume Writer قدیمی را روشن نمی‌کند. رشد دادهٔ طبیعی inventory مالکیت را باطل نمی‌کند.
+- سازگاری: prepare/migrate جدید و rebuild صریح projection پس از بررسی نصب لازم است؛ HTTP دادهٔ projection نسخهٔ ۱ را آماده نشان نمی‌دهد. نصب جدید و همهٔ عملیات تولید هنوز اجرا نشده‌اند. Compact و manifest قدیمی ثابت‌اند. دفتر روش‌ها، شواهد مصنوعی و حدود NOT_RUN در مرجع ۱٫۱۱ ثبت می‌شوند.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.10"
+document_version: "1.11"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha

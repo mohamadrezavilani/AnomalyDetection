@@ -12,7 +12,7 @@ SUMMARY_VERSION = "userid-summary-1"
 def code_fingerprint():
     root=Path(__file__).resolve().parents[2]
     paths=sorted((root/"userid_product"/"analysis").glob("*.py"))+[
-        root/"userid_product"/"observations.py",root/"userid_product"/"numeric.py",
+        root/"userid_product"/"subjects.py",root/"userid_product"/"evidence.py",root/"userid_product"/"observations.py",root/"userid_product"/"numeric.py",
         root/"userid_product"/"extraction.py",root/"compact_ad"/"forest.py",
         root/"compact_product"/"provider_rules.json"]
     return digest([(p.relative_to(root).as_posix(),hashlib.sha256(p.read_text(encoding="utf-8").encode("utf-8")).hexdigest()) for p in paths])
@@ -28,6 +28,8 @@ def guard_code():
 @dataclass(frozen=True)
 class Policy:
     minimum_windows: int = 12
+    minimum_periods: int = 3
+    minimum_period_samples: int = 3
     minimum_samples: int = 30
     minimum_current: int = 10
     coverage: float = .9
@@ -47,7 +49,7 @@ class Policy:
     security_seconds: int = 30
     # 5m, 1h, 1d, 7d. Long horizons need independent, complete past periods.
     horizons: tuple = (12, 288, 2016)
-    reference_windows: int = 288
+    reference_windows: int = 8064
     seasonal_dates: int = 4
 
     def __post_init__(self):

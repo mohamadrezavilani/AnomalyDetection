@@ -41,7 +41,7 @@ class NativeWeb(WebFixture,unittest.TestCase):
         after=self.client.get("/api/v1/cases/"+self.case_key).get_json()["data"]["summary"]
         self.assertEqual(before,after)
 
-    def test_hash_only_witness_does_not_fabricate_original_subject(self):
+    def test_reviewed_raw_subject_is_retained_and_hash_only_never_fabricates(self):
         self.seed();result=self.client.get(self.witness_url()).get_json();validate_reply(result)
         # Some WP03 witnesses can be generic; HTTP explicitly identifies the
         # ones substantiating the typed target signal rather than inventing one.
@@ -50,7 +50,12 @@ class NativeWeb(WebFixture,unittest.TestCase):
         # The reviewed Identifier survives as a digest, while the generic
         # target snapshot need not retain the original. It cannot be unhashed.
         self.assertTrue(all(w["pinned"]["features"]["input"]["data"]["inquiry_subjects_v1"] for w in matching))
-        self.assertTrue(all(w["subjects"]==[] for w in matching))
+        self.assertTrue(all(w["subjects"] for w in matching))
+        from userid_product.web.witnesses import subjects
+        for w in matching:
+            old=deepcopy(w["pinned"]);old["features"]["input"]["data"].pop("inquiry_values_v1",None)
+            old["features"]["input"]["data"]["feature_snapshot"]["targets"]={}
+            self.assertEqual(subjects(self.finding,old),[])
 
     def test_empty_source_and_warmup_are_distinct_from_normal(self):
         status=self.client.get("/api/v1/status");validate_reply(status.get_json())
@@ -205,6 +210,36 @@ class NativeWeb(WebFixture,unittest.TestCase):
                 if item["finding"]["finding_key"]==keys[-1]:note=item["latest_feedback"]
             path="/api/v1/cases/"+self.case_key+"?cursor="+d["next_cursor"] if d["next_cursor"] else None
         self.assertEqual(note["note"],"synthetic later-page note")
+
+    def test_r11_refusal_destination_is_visible_with_service_filter_and_rebuild(self):
+        rows=[]
+        from compact_behavior.extract import iso
+        for n in range(20):
+            root=hit(UID,rid=100+n,doc=f"refusal-{n}",path="Services.v1/InvoiceRegister",message="POST https://example.test/api HTTP/1.1 (G00010 | UserAccessObjectsDoesNotContainAccessObject)")
+            root["_source"]["@timestamp"]=iso(T+(n*2+1)*1_000_000_000)
+            action=deepcopy(root);action["_id"]=f"action-{n}";action["_source"].update(CallPath="DBPath.pishkhan24.application.ud_prc_userSessionHasAccess",message="(SQL Parameters: @action=v1/WaterBills)")
+            rows += [root,action]
+        self.publish(rows);run_one(self.repo,self.scope)
+        for filters in (dict(date=DATE),dict(date=DATE,service="Services.v1/WaterBills")):
+            response=self.client.get("/api/v1/cases",query_string=filters)
+            self.assertEqual(response.status_code,200)
+            self.assertTrue(response.get_json()["data"]["items"])
+        self.db.conn.execute("UPDATE userid.case_projection_windows SET projection_version=1 WHERE source_scope=%s",(self.scope,))
+        self.assertEqual(self.client.get("/api/v1/cases",query_string=dict(date=DATE)).status_code,503)
+        read_model.rebuild(self.repo,self.scope)
+        self.assertTrue(self.client.get("/api/v1/cases",query_string=dict(date=DATE,service="Services.v1/WaterBills")).get_json()["data"]["items"])
+
+    def test_r13_status_distinguishes_latest_ack_and_pending_queue(self):
+        self.seed()
+        reply=self.client.get("/api/v1/status");self.assertEqual(reply.status_code,200)
+        status=reply.get_json();validate_reply(status)
+        self.assertGreater(status["data"]["telemetry"]["samples"],0)
+        self.assertGreater(status["data"]["latest"]["coverage"]["identified_service_requests"],0)
+        self.assertEqual(status["data"]["queue"]["windows"],0)
+        self.publish(self.rows(start=self.at+FIVE,first=9000),start=self.at+FIVE)
+        pending=self.client.get("/api/v1/status").get_json()["data"]
+        self.assertEqual(pending["telemetry"]["last_ack_ns"],status["data"]["telemetry"]["last_ack_ns"])
+        self.assertEqual(pending["queue"]["oldest_window_ns"],str(self.at+FIVE))
 
     def test_actual_read_only_transaction_and_postgres_timeout_mapping(self):
         self.seed();gateway=self.app.extensions["userid_gateway"]

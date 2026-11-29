@@ -64,6 +64,33 @@ def _distinct(row,name,value,limit):
     else:values.append(value)
 
 
+def add_targets(row,body,svc,end,policy,*,attempt=False):
+    subjects=body["features"]["input"]["data"].get("inquiry_subjects_v1",{})
+    trusted_actor=body["identity"]["actor_key"] if body["identity"]["status"]=="VALID" else None
+    for axis,_ in ROUTES.get(svc,()):
+        token=subjects.get(axis)
+        eligible=component(body,"input","targets",end) and isinstance(token,str) and len(token)==64
+        if attempt and not eligible:continue
+        name=svc+"::"+axis
+        target=row["targets"].setdefault(name,dict(total=0,covered=0,identified_covered=0,attempt_requests=0,counts={},witnesses=[],limited=False))
+        target["total"]+=1
+        if not eligible:continue
+        target["covered"]+=1
+        if attempt:target["attempt_requests"]+=1
+        if trusted_actor:target["identified_covered"]+=1
+        if len(target["counts"])>=policy.distinct_values and token not in target["counts"]:
+            target["limited"]=True;continue
+        target["counts"][token]=target["counts"].get(token,0)+1
+        if len(target["witnesses"])<64:target["witnesses"].append(dict(behavior_key=body["behavior_key"],behavior_revision=body["revision"]))
+        if row["kind"]=="SERVICE" and trusted_actor:
+            share=row["shared_targets"].setdefault(name,{})
+            if token not in share and len(share)>=policy.distinct_values:target["limited"]=True;continue
+            values=share.setdefault(token,[])
+            if trusted_actor not in values:
+                if len(values)>=policy.distinct_values:target["limited"]=True
+                else:values.append(trusted_actor)
+
+
 @dataclass
 class Summary:
     manifest: dict
@@ -96,6 +123,7 @@ def build(work,policy):
             counts["ATTEMPT_"+kind]+=1
             if row is None:counts["UNATTRIBUTED_"+kind]+=1
             if row is not None:
+                add_targets(row,body,attempt["requested_service"],end,policy,attempt=True)
                 _inc(row,"attempts",kind)
                 values=row["attempt_times"].setdefault(kind,[])
                 if len(values)<policy.actor_events:values.append(str(at))
@@ -106,7 +134,12 @@ def build(work,policy):
             continue
         actor=get("ACTOR",trusted_actor,body) if features["actor_eligible"] and trusted_actor else None
         service=get("SERVICE",body["service_key"],body) if features["service_eligible"] and body["service_key"] else None
-        if service:counts["SERVICE_REQUESTS"]+=1
+        if service is not None or body["operation_role"] in ("business","user_management"):
+            counts["POPULATION_REQUESTS"]+=1
+            if trusted_actor:counts["IDENTIFIED_POPULATION_REQUESTS"]+=1
+        if service:
+            counts["SERVICE_REQUESTS"]+=1
+            if trusted_actor:counts["IDENTIFIED_SERVICE_REQUESTS"]+=1
         if actor:counts["ACTOR_REQUESTS"]+=1
         for row in (actor,service):
             if row is None:continue
@@ -153,26 +186,7 @@ def build(work,policy):
             paths=sorted((x["path"],x["count"]) for x in trace["entries"] if x["count_complete"] and not x["undated"] and x["first_ns"] is not None and x["last_ns"] is not None and int(x["last_ns"])<end)
             if paths and len(paths)==len(trace["entries"]) and not trace["limited"]:
                 row["workflow_covered"]+=1;_inc(row,"workflows",digest(paths))
-            svc=body["service_key"]
-            subjects=features["input"]["data"].get("inquiry_subjects_v1",{})
-            for axis,_ in ROUTES.get(svc,()):
-                name=svc+"::"+axis
-                target=row["targets"].setdefault(name,dict(total=0,covered=0,counts={},limited=False))
-                target["total"]+=1
-                token=subjects.get(axis)
-                if not component(body,"input","targets",end) or not isinstance(token,str) or len(token)!=64:continue
-                target["covered"]+=1
-                if len(target["counts"])>=policy.distinct_values and token not in target["counts"]:
-                    target["limited"]=True;continue
-                target["counts"][token]=target["counts"].get(token,0)+1
-                if service is row and trusted_actor:
-                    share=row["shared_targets"].setdefault(name,{})
-                    if token not in share and len(share)>=policy.distinct_values:
-                        target["limited"]=True;continue
-                    values=share.setdefault(token,[])
-                    if trusted_actor not in values:
-                        if len(values)>=policy.distinct_values:target["limited"]=True
-                        else:values.append(trusted_actor)
+            add_targets(row,body,body["service_key"],end,policy)
     for eid,row in rows.items():
         ordinary=[b for b in evidence[eid] if b["observations"]["attempt"] is None]
         usable=ordinary if row["kind"]=="ACTOR" else evidence[eid]
@@ -200,14 +214,17 @@ def build(work,policy):
     for row in reservoir:
         for name,value in row["targets"].items():
             if value["limited"] or value["covered"]<policy.coverage*value["total"]:continue
-            target_peers.setdefault(name,[]).append([max(value["counts"].values(),default=0),len(value["counts"]),value["covered"]])
-        for service,n in row["services"].items():peer_rates.setdefault(service,[]).append(n)
+            target_peers.setdefault(name,[]).append(dict(actor_key=row["key"],maximum=max(value["counts"].values(),default=0),distinct=len(value["counts"]),requests=value["covered"]))
+        for service,n in row["services"].items():peer_rates.setdefault(service,[]).append(dict(actor_key=row["key"],requests=n))
     manifest=dict(version=SUMMARY_VERSION,policy=policy.model_version,window_start_ns=work.start_ns,
-        counts=dict(counts),source_complete=work.source_window["complete"],
+        counts=dict(counts),source_complete=work.source_window["complete"] and work.quarantined_records==0,
+        coverage=dict(es_documents=work.source_window.get("source_records"),logical_requests=len(work.behaviors),
+            quarantined_records=work.quarantined_records,service_requests=counts["SERVICE_REQUESTS"],
+            identified_service_requests=counts["IDENTIFIED_SERVICE_REQUESTS"]),
         actor_population=len(actors),service_population=sum(r["kind"]=="SERVICE" for r in rows.values()),
         actor_vectors=[vector(r) for r in reservoir],
         sequence_pool=dict(sequence_pool),sequence_profiles=sequence_profiles,sequence_limited=sequence_limited,
-        actor_scalars=[dict(count=r["count"],service_traversal=len(r["services"]),ip_rotation=len(r["ips"])
+        actor_scalars=[dict(actor_key=r["key"],count=r["count"],service_traversal=len(r["services"]),ip_rotation=len(r["ips"])
                             if r["ip_covered"]>=policy.coverage*r["count"] and "ips" not in r["limited"] else None,
                             timing=r["timing"]) for r in reservoir],target_peers=target_peers,peer_rates=peer_rates,
         entity_count=len(rows),entities_digest=entities_digest(rows))

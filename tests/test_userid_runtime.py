@@ -179,6 +179,68 @@ class PortableRuntime(unittest.TestCase):
         self.assertFalse(self.cfg.data.exists())
         self.assertNotIn("synthetic-runtime-secret", result.stdout + result.stderr)
 
+    def legacy_fixture(self):
+        from types import SimpleNamespace
+        from userid_product.runtime.config import sha
+        data=self.folder/"control";data.mkdir();(data/"logs").mkdir()
+        legacy=dict(code_root=str(CODE),project_root=str(self.folder/"old"),web_port=5021)
+        cfg=SimpleNamespace(data=data,code=CODE,path=self.folder/"deployment.json",config_hash="synthetic",instance="synthetic",
+            body=dict(legacy=legacy,bind_host="127.0.0.1",python_executable=sys.executable))
+        observed=dict(legacy=legacy,package=dict(build="pinned"),processes=[],tasks=[dict(name="P24-CompactProduct",sha256="xml",action_sha256="action",enabled=True)],
+            database=dict(database="synthetic",connection_read_only=True,role_select_only=True,rows=dict(windows=1)),inventory_hash="observation")
+        save(data/"archive.json",dict(status="ARCHIVE_LISTENING"))
+        path=self.folder/"inventory.json";save(path,observed)
+        return cfg,observed,path
+
+    def test_r12_normal_database_progress_does_not_invalidate_ownership_plan(self):
+        from userid_product.runtime import legacy
+        cfg,observed,path=self.legacy_fixture()
+        observed["database"]["rows"]["windows"]=2
+        with patch.object(legacy,"inventory",return_value=observed),patch.object(legacy,"tasks") as tasks:
+            result=legacy.freeze(cfg,path)
+        self.assertEqual(result["status"],"PLAN_ONLY");tasks.assert_not_called()
+
+    def test_r12_unverified_role_blocks_before_disabling_any_task(self):
+        from userid_product.runtime import legacy
+        cfg,observed,path=self.legacy_fixture()
+        observed["processes"]=[dict(pid=999999,role="analysis",created_at=0,command_hash="unknown")]
+        save(path,observed)
+        with patch.object(legacy,"inventory",return_value=observed),patch.object(legacy,"tasks") as tasks:
+            with self.assertRaisesRegex(RuntimeErrorCode,"STOP_TOKEN_UNVERIFIED"):
+                legacy.freeze(cfg,path,apply=True,acceptance_path=self.folder/"acceptance.json")
+        tasks.assert_not_called()
+        self.assertFalse((cfg.data/"legacy-freeze-progress.json").exists())
+
+    def test_r12_crash_after_disabling_task_can_resume_without_restarting_writers(self):
+        from userid_product.runtime import legacy
+        cfg,observed,path=self.legacy_fixture()
+        attempts=[]
+        def disable(*args,**kwargs):
+            observed["tasks"][0]["enabled"]=False
+            attempts.append(1)
+            if len(attempts)==1:raise RuntimeError("synthetic interruption after task disable")
+            return observed["tasks"]
+        with patch.object(legacy,"inventory",side_effect=lambda *_:deepcopy(observed)),patch.object(legacy,"tasks",side_effect=disable),patch.object(legacy,"acceptance",return_value={}),patch("userid_product.runtime.processes.require_prepared"),patch("userid_product.runtime.archive.archive_running",return_value=True),patch.object(legacy.subprocess,"Popen") as popen:
+            with self.assertRaisesRegex(RuntimeError,"synthetic interruption"):
+                legacy.freeze(cfg,path,apply=True,acceptance_path=self.folder/"acceptance.json")
+            self.assertEqual(read(cfg.data/"legacy-freeze-progress.json")["phase"],"PREFLIGHT_COMPLETE")
+            result=legacy.freeze(cfg,path,apply=True,acceptance_path=self.folder/"acceptance.json")
+        self.assertEqual(result["status"],"LEGACY_FROZEN_DATABASE_PRESERVED")
+        self.assertEqual(read(cfg.data/"legacy-freeze-progress.json")["phase"],"ARCHIVE_LISTENING")
+        self.assertFalse(observed["tasks"][0]["enabled"]);popen.assert_not_called()
+
+    def test_r13_waiting_for_reference_never_advances_success_or_ack_time(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from userid_product.runtime.workers import work
+        stop=Mock();stop.is_set.side_effect=[False,True]
+        lease=SimpleNamespace(cfg=self.cfg,role="analysis",stop=stop,update=Mock())
+        with patch("userid_product.runtime.workers.database"),patch("userid_product.runtime.workers.Repository"),patch("userid_product.runtime.workers.run_one",return_value=dict(status="REFERENCE_REBUILD_REQUIRED")):
+            work(lease)
+        for call in lease.update.call_args_list:
+            self.assertNotIn("last_success_ns",call.kwargs)
+            self.assertNotIn("last_ack_ns",call.kwargs)
+
 
 class WindowsTasks(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Actual Task Scheduler is checked by the Windows CI job")

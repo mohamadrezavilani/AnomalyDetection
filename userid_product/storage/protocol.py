@@ -67,6 +67,8 @@ class AnalysisSnapshot:
     references: tuple
     include_entities: bool = False
     behavior_manifest: tuple = ()
+    read_stats: tuple = ()
+    quarantined_records: int = 0
 
     @property
     def fence(self):

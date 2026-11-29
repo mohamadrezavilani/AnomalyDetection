@@ -49,14 +49,16 @@ def _metric(row,method,dimension,policy):
     if method=="ip_rotation":
         return (len(row["ips"]),row["ip_covered"]) if _covered(row,"ip_covered",policy) and "ips" not in row["limited"] else (None,row["ip_covered"])
     if method=="actor_population":
+        if row["count"]==0:return 0,0
         return (len(row["actors"]),row["identity_covered"]) if _covered(row,"identity_covered",policy) and "actors" not in row["limited"] else (None,row["identity_covered"])
     if method in ("repeated_target","target_diversity","shared_targets"):
         target=_target(row,dimension,policy)
         if target is None:return None,row["targets"].get(dimension,{}).get("covered",0)
         if method=="repeated_target":return max(target["counts"].values(),default=0),target["covered"]
         if method=="target_diversity":return len(target["counts"]),target["covered"]
-        if row["identity_covered"]<policy.coverage*row["count"]:return None,0
-        return max(map(len,row["shared_targets"].get(dimension,{}).values()),default=0),target["covered"]
+        joint=target.get("identified_covered",0)
+        if joint<policy.coverage*target["total"]:return None,joint
+        return max(map(len,row["shared_targets"].get(dimension,{}).values()),default=0),joint
     if method=="response_numeric":
         value=row["numeric"].get(dimension)
         if value and "numeric" not in row["limited"] and value["count"]>=policy.coverage*row["count"]:
@@ -103,13 +105,15 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     decisions=hashlib.sha256();findings=[];decision_count=0
     forest=None;forest_meta=None
     vectors=[v for r in statrefs for v in r["summary"]["actor_vectors"]]
-    # Whole windows keep chronological boundaries, including calibration.
+    split=max(1,len(statrefs)*2//3)
+    train_rows=[(r["start_ns"],v) for r in statrefs[:split] for v in r["summary"]["actor_vectors"]][-1024:]
+    calibration_rows=[(r["start_ns"],v) for r in statrefs[split:] for v in r["summary"]["actor_vectors"]][-512:]
+    used_windows=len({at for at,_ in train_rows+calibration_rows})
+    forest_counts=dict(read_windows=len(statrefs),effective_windows=used_windows,
+        training_windows=len({at for at,_ in train_rows}),calibration_windows=len({at for at,_ in calibration_rows}),
+        training_samples=len(train_rows),calibration_samples=len(calibration_rows),profiles=len(train_rows)+len(calibration_rows))
     if len(statrefs)>=policy.minimum_windows and len(vectors)>=policy.forest_train+policy.forest_calibration:
-        split=max(1,len(statrefs)*2//3)
-        train_rows=[(r["start_ns"],v) for r in statrefs[:split] for v in r["summary"]["actor_vectors"]][-1024:]
-        calibration_rows=[(r["start_ns"],v) for r in statrefs[split:] for v in r["summary"]["actor_vectors"]][-512:]
         train=[v for _,v in train_rows];calibration=[v for _,v in calibration_rows]
-        used_windows=len({at for at,_ in train_rows+calibration_rows})
         if used_windows>=policy.minimum_windows and len(train)>=policy.forest_train and len(calibration)>=policy.forest_calibration and len(set(map(tuple,train)))>1:
             forest=SmallIsolationForest(trees=32,sample=128,seed=17).fit(train)
             scores=[forest.score(v) for v in calibration]
@@ -118,8 +122,11 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     def emit(method,row,dimension=None,*,status="INSUFFICIENT_DATA",observed=None,threshold=None,
              reason="REFERENCE_WARMUP",windows=0,samples=0,mode="UNAVAILABLE",center=None,mad=None,
              horizon=1,unit="requests",lower=False,score_kind="ROBUST_UPPER_TAIL",floor=False,witnesses=None,
-             coverage_total=None,coverage_eligible=None):
+             coverage_total=None,coverage_eligible=None,reference_counts=None):
         nonlocal decision_count
+        if unit=="requests":unit={"target_diversity":"targets","long_target_enumeration":"targets",
+            "shared_targets":"userids","actor_population":"userids","service_population":"userids",
+            "service_traversal":"services","ip_rotation":"ip_addresses","long_ip_rotation":"ip_addresses"}.get(method,unit)
         supplied_witnesses=witnesses if witnesses is not None else row["witnesses"]
         supplied_witnesses=list({(w["behavior_key"],w["behavior_revision"]):w for w in supplied_witnesses}.values())[:64]
         if coverage_total is None:coverage_total=int(observed or 0) if method in ("access_denied_attempts","invalid_session_attempts") else row["count"]
@@ -145,6 +152,33 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                          horizon_windows=horizon,coverage_total=coverage_total,coverage_eligible=coverage_eligible,
                          lower_is_anomalous=lower,baseline_median=center,baseline_mad=mad,score_kind=score_kind,
                          limitations=sorted({x.upper() for x in row["limited"]} | ({schedule} if windows and method not in ("long_target_enumeration","long_ip_rotation","multi_scale_rate","service_sequence","timing_regularization") else set()))) )
+        value["details"]["reference_counts"]=reference_counts or dict(read_windows=len(references),effective_windows=windows)
+        value["details"]["service_role"]=("REQUESTED_OR_EXECUTED" if row["targets"].get(dimension,{}).get("attempt_requests",0) else
+            "REQUESTED" if method in ("access_denied_attempts","rate_limit_rejections","invalid_session_attempts") else "EXECUTED")
+        from userid_product.evidence import applicability
+        candidates=current.evidence.get(entity_id(row["kind"],row["key"]),[])
+        if method=="service_population":
+            candidates=[b for group in current.evidence.values() for b in group]
+        value["witnesses"]=[dict(behavior_key=b["behavior_key"],behavior_revision=b["revision"]) for b in candidates
+            if applicability(value,b)[0]=="MATCHES_SIGNAL"][:64]
+        value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]}.values())
+        if horizon>1 and dimension in row["targets"]:
+            seen={(w["behavior_key"],w["behavior_revision"]) for w in value["witnesses"]}
+            for ref in references:
+                if int(ref["start_ns"])<int(work.end_ns)-horizon*FIVE:continue
+                old=ref.get("entities",{}).get(entity_id(row["kind"],row["key"]))
+                for witness in (old or {}).get("targets",{}).get(dimension,{}).get("witnesses",[]):
+                    pair=(witness["behavior_key"],witness["behavior_revision"])
+                    if pair not in seen and len(value["witnesses"])<64:
+                        seen.add(pair);value["witnesses"].append(witness)
+        if status=="ANOMALY" and not value["witnesses"]:
+            if observed==0 and lower and current.manifest["source_complete"] and method in ("service_rate","actor_population","service_population"):
+                value["details"]["coverage_evidence"]=dict(version="userid-coverage-evidence-1",source_scope=work.source_scope,
+                    window_start_ns=work.start_ns,window_end_ns=work.end_ns,capture_revision=work.capture_revision,
+                    certificate_hash=digest(work.source_window),quarantined_records=work.quarantined_records)
+            else:
+                value.update(status="INSUFFICIENT_DATA",reason_code="MATCHING_SIGNAL_EVIDENCE_UNAVAILABLE")
+        status=value["status"];reason=value["reason_code"]
         # Validate *all* decisions, including those represented by the receipt.
         if method == "response_numeric" and dimension in row["numeric_paths_v1"]:
             value["details"]["metric_display"] = row["numeric_paths_v1"][dimension]["display"]
@@ -191,14 +225,14 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                 added=[]
                 if method in ("actor_rate","service_traversal","ip_rotation"):
                     name="count" if method=="actor_rate" else method
-                    added=[x[name] for x in ref["summary"]["actor_scalars"] if x[name] is not None]
+                    added=[x[name] for x in ref["summary"]["actor_scalars"] if x["actor_key"]!=row["key"] and x[name] is not None]
                 elif method in ("repeated_target","target_diversity"):
-                    added=[x[0 if method=="repeated_target" else 1] for x in ref["summary"]["target_peers"].get(dimension,[])]
+                    added=[x["maximum" if method=="repeated_target" else "distinct"] for x in ref["summary"]["target_peers"].get(dimension,[]) if x["actor_key"]!=row["key"]]
                 if added:history+=added;samples+=sum(added);windows.add(ref["start_ns"])
         if len(windows)<policy.minimum_windows or samples<policy.minimum_samples:
-            return emit(method,row,dimension,observed=observed,coverage_total=total,coverage_eligible=n)
+            return emit(method,row,dimension,observed=observed,coverage_total=total,coverage_eligible=n,windows=len(windows),samples=samples,reference_counts=dict(read_windows=len(statrefs),effective_windows=len(windows),profiles=len(history)))
         if method not in ("actor_rate","service_rate","service_traversal","ip_rotation","actor_population","rate_limit_rejections") and n<policy.minimum_current:
-            return emit(method,row,dimension,observed=observed,reason="CURRENT_SAMPLE_WARMUP",coverage_total=total,coverage_eligible=n)
+            return emit(method,row,dimension,observed=observed,reason="CURRENT_SAMPLE_WARMUP",coverage_total=total,coverage_eligible=n,windows=len(windows),samples=samples)
         threshold,center,mad=robust(history,multiplier=policy.mad_multiplier,count=method not in ("response_numeric","service_latency","request_span"))
         low,_,_=robust(history,multiplier=policy.mad_multiplier,lower=True,count=method!="response_numeric")
         lower=method in ("service_rate","actor_population","response_numeric") and observed<low
@@ -206,12 +240,11 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         witnesses=row["witnesses"]
         if method=="rate_limit_rejections":
             witnesses=[dict(behavior_key=b["behavior_key"],behavior_revision=b["revision"]) for b in current.evidence.get(entity_id(row["kind"],row["key"]),[]) if b["observations"]["attempt"] and b["observations"]["attempt"]["kind"]=="RATE_LIMIT"][:64]
-        if anomaly and not witnesses:
-            witnesses=next((old["witnesses"] for _,old in reversed(prior(row)) if old and old["witnesses"]),[])
+
         return emit(method,row,dimension,status="ANOMALY" if anomaly else "NORMAL",observed=observed,
             threshold=low if lower else threshold,reason="LOWER_TAIL" if lower else "UPPER_TAIL" if anomaly else "WITHIN_REFERENCE",
             windows=len(windows),samples=samples,mode=mode,center=center,mad=mad,lower=lower,
-            unit="milliseconds" if method in ("service_latency","request_span") else "numeric_value" if method=="response_numeric" else "requests",
+            unit="milliseconds" if method in ("service_latency","request_span") else "numeric_value" if method=="response_numeric" else "targets" if method=="target_diversity" else "userids" if method in ("shared_targets","actor_population") else "requests",
             witnesses=witnesses,coverage_total=total,coverage_eligible=n)
 
     def distribution(method,row,name,coverage):
@@ -219,11 +252,15 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             return emit(method,row,reason="CURRENT_FEATURE_COVERAGE_UNAVAILABLE",coverage_eligible=row[coverage])
         history=[old[name] for _,old in prior(row) if old and _covered(old,coverage,policy) and name not in old["limited"]]
         result=distribution_test(row[name],history,minimum_windows=policy.minimum_windows,minimum_samples=policy.minimum_samples,minimum_current=policy.minimum_current)
-        if result is None:return emit(method,row,coverage_eligible=row[coverage])
+        counts=dict(read_windows=len(statrefs),effective_windows=len(history),training_windows=max(1,len(history)*2//3) if history else 0,
+            calibration_windows=len(history)-max(1,len(history)*2//3) if history else 0,
+            training_samples=sum(sum(x.values()) for x in history[:max(1,len(history)*2//3)]),
+            calibration_samples=sum(sum(x.values()) for x in history[max(1,len(history)*2//3):]))
+        if result is None:return emit(method,row,coverage_eligible=row[coverage],windows=len(history),samples=counts["training_samples"]+counts["calibration_samples"],reference_counts=counts)
         score,threshold,center,mad,samples=result
         return emit(method,row,status="ANOMALY" if score>threshold else "NORMAL",observed=score,threshold=threshold,
             reason="DISTRIBUTION_CHANGE" if score>threshold else "WITHIN_REFERENCE",windows=len(history),samples=samples,
-            mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE",center=center,mad=mad,unit="distance",score_kind="JENSEN_SHANNON_DISTANCE",coverage_eligible=row[coverage])
+            mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE",center=center,mad=mad,unit="distance",score_kind="JENSEN_SHANNON_DISTANCE",coverage_eligible=row[coverage],reference_counts=counts)
 
     def long_period(method,row,horizon,dimension=None):
         # Disjoint blocks; no multiplying a 5m observation into a long horizon.
@@ -237,19 +274,30 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         observed=block(int(work.end_ns),True)
         if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon)
         observed,_=observed
-        history=[];samples=0
+        history=[];samples=0;contributing=set()
         # Leave the target period entirely out of the reference distribution.
         end=int(work.end_ns)-horizon*FIVE
         while end-horizon*FIVE>=int(work.reference_start_ns):
             value=block(end)
-            if value is not None:history.append(value[0]);samples+=value[1]
+            if value is not None:
+                history.append(value[0]);samples+=value[1]
+                contributing.update(range(end-horizon*FIVE,end,FIVE))
             end-=horizon*FIVE
-        if len(history)<policy.minimum_windows or samples<policy.minimum_samples:
-            return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP")
+        counts=dict(read_windows=len(references),effective_windows=len(contributing),periods=len(history))
+        if len(history)<policy.minimum_periods or samples<policy.minimum_period_samples:
+            return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=len(contributing),samples=samples,reference_counts=counts)
         threshold,center,mad=robust(history,multiplier=policy.mad_multiplier,count=True)
-        used=min(len(references),(len(history)+1)*horizon)
+        used=len(contributing)
         return emit(method,row,dimension,status="ANOMALY" if observed>threshold else "NORMAL",observed=observed,threshold=threshold,
-            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon)
+            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon,reference_counts=counts,unit="requests" if method=="repeated_target" or method=="multi_scale_rate" else "targets")
+
+    def target_methods(row):
+        for name in sorted(row["targets"]):
+            scalar("repeated_target",row,name);scalar("target_diversity",row,name)
+            long_period("repeated_target",row,2,name);long_period("target_diversity",row,2,name)
+            for horizon in policy.horizons:long_period("long_target_enumeration",row,horizon,name)
+        if not row["targets"]:
+            for method in ("repeated_target","target_diversity","long_target_enumeration"):emit(method,row,reason="REVIEWED_SUBJECT_AXIS_UNAVAILABLE")
 
     for eid,row in sorted(rows.items()):
         if row["kind"]=="NETWORK":
@@ -275,29 +323,29 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                                 reason="VERSIONED_REFUSAL_POLICY" if anomaly else "BELOW_REFUSAL_THRESHOLD_OR_SPAN",windows=windows,samples=samples,
                                 mode="ENGINEERING_FLOOR" if use_floor else "PERSONAL",floor=use_floor,witnesses=witnesses,score_kind="REFUSAL_COUNT_AND_MINIMUM_SPAN")
                     else:scalar(method,row)
+            target_methods(row)
             if not row["count"]:continue
             for method in ("actor_rate","service_traversal","ip_rotation"):scalar(method,row)
             distribution("service_mix",row,"services","count")
             distribution("workflow_change",row,"workflows","workflow_covered")
-            if forest is None:emit("isolation_forest",row)
-            elif row["count"]<policy.minimum_current:emit("isolation_forest",row,reason="CURRENT_SAMPLE_WARMUP")
+            if forest is None:emit("isolation_forest",row,windows=used_windows,samples=len(train_rows)+len(calibration_rows),reference_counts=forest_counts)
+            elif row["count"]<policy.minimum_current:emit("isolation_forest",row,reason="CURRENT_SAMPLE_WARMUP",windows=used_windows,samples=len(train_rows)+len(calibration_rows),reference_counts=forest_counts)
             else:
                 score=forest.score(vector(row));threshold,samples,windows=forest_meta
                 emit("isolation_forest",row,status="ANOMALY" if score>threshold else "NORMAL",observed=score,threshold=threshold,
-                    reason="ISOLATION_SCORE_TAIL" if score>threshold else "WITHIN_REFERENCE",windows=windows,samples=samples,mode="PEER",unit="score",score_kind="ISOLATION_PATH_SCORE_NOT_PROBABILITY")
-            dominant=max(row["services"],key=row["services"].get)
-            history=[n for ref in statrefs for n in ref["summary"]["peer_rates"].get(dominant,[])]
-            contributing=sum(bool(r["summary"]["peer_rates"].get(dominant)) for r in statrefs)
-            if contributing<policy.minimum_windows or len(history)<policy.minimum_samples:emit("peer_actor_rate",row,dominant)
-            else:
-                threshold,center,mad=robust(history,count=True);n=row["services"][dominant]
-                emit("peer_actor_rate",row,dominant,status="ANOMALY" if n>threshold else "NORMAL",observed=n,threshold=threshold,
-                    reason="PEER_RATE_TAIL" if n>threshold else "WITHIN_REFERENCE",windows=contributing,samples=len(history),mode="PEER",center=center,mad=mad)
-            for name in sorted(row["targets"]):
-                scalar("repeated_target",row,name);scalar("target_diversity",row,name)
-                for horizon in policy.horizons:long_period("long_target_enumeration",row,horizon,name)
-            if not row["targets"]:
-                for method in ("repeated_target","target_diversity","long_target_enumeration"):emit(method,row,reason="REVIEWED_SUBJECT_AXIS_UNAVAILABLE")
+                    reason="ISOLATION_SCORE_TAIL" if score>threshold else "WITHIN_REFERENCE",windows=windows,samples=samples,mode="PEER",unit="score",score_kind="ISOLATION_PATH_SCORE_NOT_PROBABILITY",reference_counts=forest_counts)
+            for service, n in sorted(row["services"].items()):
+                peer_rows=[(ref,x) for ref in statrefs for x in ref["summary"]["peer_rates"].get(service,[]) if x["actor_key"]!=row["key"]]
+                history=[x["requests"] for _,x in peer_rows]
+                contributing=len({r["start_ns"] for r,_ in peer_rows})
+                counts=dict(read_windows=len(statrefs),effective_windows=contributing,profiles=len(history),
+                    actors=len({x["actor_key"] for _,x in peer_rows}),requests=sum(history))
+                if contributing<policy.minimum_windows or len(history)<policy.minimum_samples:
+                    emit("peer_actor_rate",row,service,windows=contributing,samples=len(history),reference_counts=counts)
+                else:
+                    threshold,center,mad=robust(history,count=True)
+                    emit("peer_actor_rate",row,service,status="ANOMALY" if n>threshold else "NORMAL",observed=n,threshold=threshold,
+                        reason="PEER_RATE_TAIL" if n>threshold else "WITHIN_REFERENCE",windows=contributing,samples=len(history),mode="PEER",center=center,mad=mad,reference_counts=counts)
             for horizon in policy.horizons:
                 long_period("multi_scale_rate",row,horizon);long_period("long_ip_rotation",row,horizon)
             _timing(row,references[-288:],policy,emit)
@@ -315,10 +363,13 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             else:emit("otp_result",row,status="OUT_OF_SCOPE",reason="OTP_VERIFICATION_TRUTH_UNAVAILABLE")
             emit("payment_result",row,status="OUT_OF_SCOPE",reason="FINANCIAL_EVIDENCE_OUT_OF_SCOPE")
     population_row=_row("SERVICE","__source_userid_population__")
-    population_row["count"]=current.manifest["actor_population"]
+    population_row["count"]=current.manifest["counts"].get("POPULATION_REQUESTS",0)
+    population_row["identity_covered"]=current.manifest["counts"].get("IDENTIFIED_POPULATION_REQUESTS",0)
     population_row["witnesses"]=[w for r in rows.values() for w in r["witnesses"]][:4]
-    population=[r["summary"]["actor_population"] for r in statrefs]
-    if len(population)>=policy.minimum_windows and sum(population)>=policy.minimum_samples:
+    population=[r["summary"]["actor_population"] for r in statrefs if (not r["summary"]["counts"].get("POPULATION_REQUESTS",0) or r["summary"]["counts"].get("IDENTIFIED_POPULATION_REQUESTS",0)>=policy.coverage*r["summary"]["counts"]["POPULATION_REQUESTS"])]
+    if population_row["count"] and not _covered(population_row,"identity_covered",policy):
+        emit("service_population",population_row,reason="IDENTITY_COVERAGE_UNAVAILABLE",coverage_eligible=population_row["identity_covered"])
+    elif len(population)>=policy.minimum_windows and sum(population)>=policy.minimum_samples:
         threshold,center,mad=robust(population,count=True);n=current.manifest["actor_population"]
         emit("service_population",population_row,status="ANOMALY" if n>threshold else "NORMAL",observed=n,threshold=threshold,
              reason="POPULATION_TAIL" if n>threshold else "WITHIN_REFERENCE",windows=len(population),samples=sum(population),mode="SERVICE",center=center,mad=mad,unit="userids")
@@ -332,39 +383,53 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
 
 def _timing(row,references,policy,emit):
     current=row["timing"]
+    effective=[(ref,x) for ref in references for x in ref["summary"]["actor_scalars"]
+        if x.get("actor_key")!=row["key"] and x["timing"] and x["timing"]["gaps"]>=policy.timing_gaps
+        and x["timing"]["span"]>=policy.timing_span_seconds]
+    past=[x["timing"] for _,x in effective]
+    windows=len({ref["start_ns"] for ref,_ in effective})
+    counts=dict(read_windows=len(references),effective_windows=windows,profiles=len(past),
+        actors=len({x["actor_key"] for _,x in effective}))
     if current is None or current["gaps"]<policy.timing_gaps or current["span"]<policy.timing_span_seconds:
-        return emit("timing_regularization",row,reason="ORDER_OR_TIMING_SAMPLE_UNAVAILABLE")
-    past=[x["timing"] for ref in references for x in ref["summary"]["actor_scalars"] if x["timing"] and x["timing"]["gaps"]>=policy.timing_gaps and x["timing"]["span"]>=policy.timing_span_seconds]
-    windows=sum(any(x["timing"] and x["timing"]["gaps"]>=policy.timing_gaps for x in r["summary"]["actor_scalars"]) for r in references)
-    if windows<policy.minimum_windows or len(past)<policy.minimum_samples:return emit("timing_regularization",row)
+        return emit("timing_regularization",row,reason="ORDER_OR_TIMING_SAMPLE_UNAVAILABLE",windows=windows,samples=len(past),reference_counts=counts)
+    if windows<policy.minimum_windows or len(past)<policy.minimum_samples:
+        return emit("timing_regularization",row,windows=windows,samples=len(past),reference_counts=counts)
     threshold,center,mad=robust([x["cv"] for x in past],lower=True)
     anomaly=current["cv"]<threshold and current["median"]<median(x["median"] for x in past)
     return emit("timing_regularization",row,status="ANOMALY" if anomaly else "NORMAL",observed=current["cv"],threshold=threshold,
-        reason="REGULAR_AND_FASTER_THAN_PAST" if anomaly else "WITHIN_REFERENCE",windows=windows,samples=len(past),mode="PEER",center=center,mad=mad,lower=True,unit="coefficient",score_kind="GAP_COEFFICIENT_OF_VARIATION")
+        reason="REGULAR_AND_FASTER_THAN_PAST" if anomaly else "WITHIN_REFERENCE",windows=windows,samples=len(past),mode="PEER",center=center,mad=mad,lower=True,unit="coefficient",score_kind="GAP_COEFFICIENT_OF_VARIATION",reference_counts=counts)
 
 
 def _sequence(row,references,policy,emit,start_ns):
-    if set(row["limited"]) & {"events","order_ambiguous"}:return emit("service_sequence",row,reason="ORDER_AMBIGUOUS_OR_TRUNCATED")
-    references=[r for r in references if not r["summary"]["sequence_limited"]]
-    if len(references)<policy.sequence_windows:return emit("service_sequence",row)
-    split=len(references)*2//3;train=Counter();calibration=[];count=0
-    for ref in references[:split]:
-        train.update(ref["summary"]["sequence_pool"])
+    available=[r for r in references if not r["summary"]["sequence_limited"]]
+    split=len(available)*2//3;train=Counter();calibration=[];train_windows=set();cal_windows=set();cal_transitions=0
+    for ref in available[:split]:
+        pool=ref["summary"]["sequence_pool"]
+        if sum(pool.values()):train.update(pool);train_windows.add(ref["start_ns"])
     count=sum(train.values())
-    if count<policy.sequence_transitions:return emit("service_sequence",row)
     def score(sequence):return sum(n for k,n in sequence.items() if train.get(k,0)<3)/max(sum(sequence.values()),1)
-    for ref in references[split:]:
+    for ref in available[split:]:
         for profile in ref["summary"]["sequence_profiles"]:
-            if sum(profile.values())>=policy.sequence_current:calibration.append(score(profile))
+            n=sum(profile.values())
+            if n>=policy.sequence_current:
+                calibration.append(score(profile));cal_windows.add(ref["start_ns"]);cal_transitions+=n
+    windows=len(train_windows|cal_windows)
+    counts=dict(read_windows=len(references),effective_windows=windows,training_windows=len(train_windows),
+        calibration_windows=len(cal_windows),training_samples=count,calibration_samples=cal_transitions,profiles=len(calibration))
+    meta=dict(windows=windows,samples=count+cal_transitions,reference_counts=counts)
+    if set(row["limited"]) & {"events","order_ambiguous"}:
+        return emit("service_sequence",row,reason="ORDER_AMBIGUOUS_OR_TRUNCATED",**meta)
+    if windows<policy.sequence_windows or count<policy.sequence_transitions:
+        return emit("service_sequence",row,**meta)
     sequence=Counter(row["sequence"])
-    # Only the immediately preceding complete window may supply a boundary.
-    last=next((r for r in references if r["end_ns"]==start_ns),None)
+    last=next((r for r in available if r["end_ns"]==start_ns),None)
     if last:
         old=last.get("entities",{}).get(entity_id("ACTOR",row["key"]))
         if old and old["events"] and row["events"] and not set(old["limited"]) & {"events","order_ambiguous"}:
             left,right=old["events"][-1],row["events"][0]
             if int(left[0])<int(right[0]) and int(right[0])-int(left[0])<=FIVE:sequence[digest([left[1],right[1]])]+=1
-    if not calibration or sum(sequence.values())<policy.sequence_current:return emit("service_sequence",row,reason="SEQUENCE_CALIBRATION_OR_CURRENT_WARMUP")
+    if not calibration or sum(sequence.values())<policy.sequence_current:
+        return emit("service_sequence",row,reason="SEQUENCE_CALIBRATION_OR_CURRENT_WARMUP",**meta)
     threshold,center,mad=robust(calibration);threshold=max(.2,threshold);n=score(sequence)
     return emit("service_sequence",row,status="ANOMALY" if n>threshold else "NORMAL",observed=n,threshold=threshold,
-        reason="RARE_SERVICE_TRANSITIONS" if n>threshold else "WITHIN_REFERENCE",windows=len(references),samples=count+len(calibration),mode="PEER",center=center,mad=mad,unit="fraction",score_kind="RARE_TRANSITION_FRACTION")
+        reason="RARE_SERVICE_TRANSITIONS" if n>threshold else "WITHIN_REFERENCE",mode="PEER",center=center,mad=mad,unit="fraction",score_kind="RARE_TRANSITION_FRACTION",**meta)

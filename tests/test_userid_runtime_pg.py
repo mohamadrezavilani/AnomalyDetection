@@ -180,6 +180,26 @@ class NativeRuntime(unittest.TestCase):
         self.assertEqual(fourth["window_start_ns"],str(T+3*FIVE))
         self.assertEqual(repo.get_behavior(self.scope,rid)["revision"],2)
 
+    def test_r16_final_discard_is_persisted_as_exception_and_not_correction(self):
+        cfg=change(self.cfg,runtime={**self.cfg.runtime,"enabled_roles":["history","supervisor"]},history=dict(start_ns=str(T),end_ns=str(T+FIVE)))
+        for _ in range(40):
+            receipt=ingest_step(cfg,self.repo,reader_factory=Source,now_ns=T+7*FIVE+60_000_000_000)
+            if receipt["status"]=="IDLE":break
+        for _ in range(40):
+            if run_one(self.repo,self.scope)["status"]=="IDLE":break
+        class Late(Source):
+            def __init__(self,*a,**kw):super().__init__(*a,**kw);self.metadata["count"]=2
+            def records(self):
+                yield from super().records();self.count+=1
+                yield hit(rid=T//FIVE,doc="late-history",start=T,message='Input:{"Identifier":"late"}')
+        receipt=history_step(cfg,self.repo,reader_factory=Late,now_ns=T+7*FIVE+60_000_000_000)
+        self.assertEqual(receipt["status"],"LATE_WINDOW_DISCARDED")
+        self.assertEqual(receipt["completion_status"],"COMPLETE_WITH_EXCEPTIONS")
+        self.assertEqual(receipt["counts"]["corrected"],0)
+        resumed=history_step(Settings.load(cfg.path),self.repo,now_ns=T+7*FIVE+60_000_000_000)
+        self.assertEqual(resumed["status"],"COMPLETE_WITH_EXCEPTIONS")
+        self.assertEqual(resumed["counts"]["discarded"],1)
+
     def test_partial_source_has_no_cursor_or_behavior_commit_and_three_attempt_cap(self):
         class Broken(Source):
             def records(self):
