@@ -25,7 +25,8 @@ def lock_key(value):
 
 
 class Database:
-    def __init__(self, config, *, expected_database, instance_id, bootstrap=False):
+    def __init__(self, config, *, expected_database, instance_id, bootstrap=False,
+                 read_only=False, connect_timeout=10, statement_ms=60000, lock_ms=10000):
         database_name(expected_database)
         if not isinstance(config, dict) or config.get("dbname") != expected_database:
             raise StorageError("EXPECTED_DATABASE_CONFIG_MISMATCH")
@@ -34,13 +35,18 @@ class Database:
         allowed = {"dbname", "host", "port", "user", "password", "sslmode", "sslrootcert", "connect_timeout"}
         if set(config) - allowed:
             raise StorageError("DATABASE_CONFIG_OPTION_UNSUPPORTED")
+        if (type(read_only) is not bool or type(connect_timeout) is not int or not 1<=connect_timeout<=10
+                or type(statement_ms) is not int or not 50<=statement_ms<=60000
+                or type(lock_ms) is not int or not 0<=lock_ms<=10000):
+            raise StorageError("DATABASE_SESSION_BUDGET_INVALID")
         import psycopg
         from psycopg.rows import dict_row
         self.instance_id = instance_id
         self.expected_database = expected_database
-        self.conn = psycopg.connect(**dict(config, connect_timeout=10), autocommit=True,
+        self.conn = psycopg.connect(**dict(config, connect_timeout=connect_timeout), autocommit=True,
             row_factory=dict_row, application_name="P24.UserID.storage",
-            options="-c statement_timeout=60000 -c lock_timeout=10000 -c jit=off")
+            options=f"-c statement_timeout={statement_ms} -c lock_timeout={lock_ms} -c jit=off"
+                    +(" -c default_transaction_read_only=on" if read_only else ""))
         try:
             actual = self.conn.execute("SELECT current_database() AS name").fetchone()["name"]
             if actual != expected_database:

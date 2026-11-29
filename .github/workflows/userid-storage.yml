@@ -4,7 +4,9 @@ on:
     paths:
       - 'userid_product/**'
       - 'contracts/**'
-      - 'requirements-userid.txt'
+      - 'requirements-userid*.txt'
+      - 'tests/test_userid_web*'
+      - 'tests/userid_web_fixtures.py'
       - 'tests/test_userid_storage*'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
@@ -17,7 +19,9 @@ on:
     paths:
       - 'userid_product/**'
       - 'contracts/**'
-      - 'requirements-userid.txt'
+      - 'requirements-userid*.txt'
+      - 'tests/test_userid_web*'
+      - 'tests/userid_web_fixtures.py'
       - 'tests/test_userid_storage*'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
@@ -57,8 +61,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install independent storage dependencies
-        run: python -m pip install -r requirements-userid.txt
+        run: python -m pip install -r requirements-userid-web.txt
       - name: Exercise actual transactions, contention, rollback, revisions and fences
-        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg
+        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg
       - name: Verify preserved legacy runtime bytes
         run: python -B -c "from compact_product.version import verify; print(verify())"

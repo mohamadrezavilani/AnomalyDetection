@@ -27,7 +27,8 @@ def fingerprint(config):
     result = hashlib.sha256()
     tables = ("instance","schema_migrations","sources","windows","window_history","source_documents",
               "request_fragments","requests","behaviors","behavior_history","behavior_changes","late_evidence",
-              "late_windows","analysis_windows","analysis_history","analysis_entities","analysis_entity_history","analysis_dependencies","findings","finding_history","feedback")
+              "late_windows","analysis_windows","analysis_history","analysis_entities","analysis_entity_history","analysis_dependencies","findings","finding_history","feedback",
+              "read_epochs","case_index","case_findings","case_services","case_projection_windows","review_submissions")
     with psycopg.connect(**config,autocommit=True) as conn:
         for table in tables:
             result.update(table.encode())
@@ -98,13 +99,15 @@ def main(argv=None):
     parser.add_argument("--pg-library-path",type=Path)
     parser.add_argument("--report",type=Path,required=True)
     parser.add_argument("--capture",type=Path,action="append",default=[])
+    parser.add_argument("--web",action="store_true",help="Include WP04 native HTTP/read-model tests")
+    parser.add_argument("--browser",action="store_true",help="Also exercise WP04 with actual Chromium")
     args = parser.parse_args(argv)
     if os.name!="posix":
         parser.error("local cluster harness requires Linux; use explicit test DSN on other platforms")
     cluster = Path(tempfile.mkdtemp(prefix="p24-userid-test-pg-"))
     env = dict(os.environ)
     if args.pg_library_path:
-        env["LD_LIBRARY_PATH"] = str(args.pg_library_path)
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None,(str(args.pg_library_path),env.get("LD_LIBRARY_PATH"))))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port = sock.getsockname()[1]
@@ -137,7 +140,10 @@ def main(argv=None):
         test_env = dict(env,P24_USERID_TEST_DSN=make_conninfo(**config))
         test_log = args.report.with_suffix(".tests.log")
         with test_log.open("w",encoding="utf-8") as output:
-            tests = subprocess.run([sys.executable,"-B","-m","unittest","-v","tests.test_userid_storage_pg","tests.test_userid_analysis_pg"],
+            modules=["tests.test_userid_storage_pg","tests.test_userid_analysis_pg"]
+            if args.web or args.browser:modules.append("tests.test_userid_web_pg")
+            if args.browser:modules.append("tests.test_userid_web_browser")
+            tests = subprocess.run([sys.executable,"-B","-m","unittest","-v",*modules],
                 cwd=ROOT,env=test_env,stdout=output,stderr=subprocess.STDOUT)
         if tests.returncode:
             print(json.dumps(dict(status="NATIVE_TESTS_FAILED",test_log=str(test_log))),flush=True)

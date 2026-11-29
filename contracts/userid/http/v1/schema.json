@@ -1,0 +1,1126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:p24:userid:http:1",
+  "$defs": {
+    "Identity": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "VALID",
+            "MISSING",
+            "INVALID",
+            "CONFLICT"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "UNDETERMINED",
+            "GUEST",
+            "ACCOUNT"
+          ]
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/UserID"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor_key": {
+          "anyOf": [
+            {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "kind",
+        "user_id",
+        "actor_key"
+      ],
+      "additionalProperties": false
+    },
+    "Freshness": {
+      "enum": [
+        "FRESH",
+        "SOURCE_DIRTY",
+        "MODEL_MISMATCH",
+        "SUMMARY_MISMATCH",
+        "NO_ANALYSIS"
+      ]
+    },
+    "Preview": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "enum": [
+            "actor_rate",
+            "service_mix",
+            "isolation_forest",
+            "service_sequence",
+            "timing_regularization",
+            "repeated_target",
+            "target_diversity",
+            "long_target_enumeration",
+            "service_rate",
+            "reported_result",
+            "response_shape",
+            "response_numeric",
+            "service_latency",
+            "rate_limit_rejections",
+            "access_denied_attempts",
+            "invalid_session_attempts",
+            "ip_rotation",
+            "service_traversal",
+            "workflow_change",
+            "service_workflow",
+            "actor_population",
+            "shared_targets",
+            "multi_scale_rate",
+            "peer_actor_rate",
+            "business_result",
+            "request_span",
+            "otp_result",
+            "payment_result",
+            "long_ip_rotation",
+            "service_population"
+          ]
+        },
+        "observed": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "threshold": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason_code": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Code"
+        },
+        "service_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 160
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dimension": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 160
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "details": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/AnalysisDetails"
+        }
+      },
+      "required": [
+        "method",
+        "observed",
+        "threshold",
+        "reason_code",
+        "service_key",
+        "dimension",
+        "details"
+      ],
+      "additionalProperties": false
+    },
+    "Filters": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "start_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "end_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "user_id": {
+          "type": "string",
+          "maxLength": 19
+        },
+        "actor_key": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "service": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "state": {
+          "enum": [
+            "OPEN",
+            "ACTIVE",
+            "ACKNOWLEDGED",
+            "RESOLVED",
+            "ARCHIVED",
+            "ALL"
+          ]
+        }
+      },
+      "required": [
+        "date",
+        "days",
+        "start_ns",
+        "end_ns",
+        "user_id",
+        "actor_key",
+        "service",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "CaseSummary": {
+      "type": "object",
+      "properties": {
+        "case_key": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+        },
+        "window_start_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "window_end_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "entity_type": {
+          "enum": [
+            "ACTOR",
+            "SERVICE",
+            "NETWORK"
+          ]
+        },
+        "entity_key": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "identity": {
+          "$ref": "#/$defs/Identity"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "maxItems": 5000
+        },
+        "finding_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "current_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "state": {
+          "enum": [
+            "ACTIVE",
+            "ACKNOWLEDGED",
+            "RESOLVED",
+            "ARCHIVED"
+          ]
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "freshness": {
+          "$ref": "#/$defs/Freshness"
+        },
+        "analysis_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "model_version": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "case_key",
+        "window_start_ns",
+        "window_end_ns",
+        "entity_type",
+        "entity_key",
+        "identity",
+        "services",
+        "finding_count",
+        "current_count",
+        "state",
+        "preview",
+        "freshness",
+        "analysis_revision",
+        "model_version"
+      ],
+      "additionalProperties": false
+    },
+    "Counters": {
+      "type": "object",
+      "maxProperties": 128,
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483647
+      }
+    },
+    "Health": {
+      "type": "object",
+      "maxProperties": 30,
+      "propertyNames": {
+        "enum": [
+          "actor_rate",
+          "service_mix",
+          "isolation_forest",
+          "service_sequence",
+          "timing_regularization",
+          "repeated_target",
+          "target_diversity",
+          "long_target_enumeration",
+          "service_rate",
+          "reported_result",
+          "response_shape",
+          "response_numeric",
+          "service_latency",
+          "rate_limit_rejections",
+          "access_denied_attempts",
+          "invalid_session_attempts",
+          "ip_rotation",
+          "service_traversal",
+          "workflow_change",
+          "service_workflow",
+          "actor_population",
+          "shared_targets",
+          "multi_scale_rate",
+          "peer_actor_rate",
+          "business_result",
+          "request_span",
+          "otp_result",
+          "payment_result",
+          "long_ip_rotation",
+          "service_population"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "NORMAL",
+            "ANOMALY",
+            "INSUFFICIENT_DATA",
+            "INVALID_INPUT",
+            "OUT_OF_SCOPE"
+          ]
+        },
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "Reasons": {
+      "type": "object",
+      "maxProperties": 30,
+      "propertyNames": {
+        "enum": [
+          "actor_rate",
+          "service_mix",
+          "isolation_forest",
+          "service_sequence",
+          "timing_regularization",
+          "repeated_target",
+          "target_diversity",
+          "long_target_enumeration",
+          "service_rate",
+          "reported_result",
+          "response_shape",
+          "response_numeric",
+          "service_latency",
+          "rate_limit_rejections",
+          "access_denied_attempts",
+          "invalid_session_attempts",
+          "ip_rotation",
+          "service_traversal",
+          "workflow_change",
+          "service_workflow",
+          "actor_population",
+          "shared_targets",
+          "multi_scale_rate",
+          "peer_actor_rate",
+          "business_result",
+          "request_span",
+          "otp_result",
+          "payment_result",
+          "long_ip_rotation",
+          "service_population"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/Counters"
+      }
+    },
+    "Latest": {
+      "type": "object",
+      "properties": {
+        "start_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "end_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "published_at_ns": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "analyzed_at_ns": {
+          "anyOf": [
+            {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_records": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "analysis_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "freshness": {
+          "$ref": "#/$defs/Freshness"
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "reasons": {
+          "$ref": "#/$defs/Reasons"
+        },
+        "counts": {
+          "$ref": "#/$defs/Counters"
+        }
+      },
+      "required": [
+        "start_ns",
+        "end_ns",
+        "published_at_ns",
+        "analyzed_at_ns",
+        "source_records",
+        "analysis_revision",
+        "freshness",
+        "health",
+        "reasons",
+        "counts"
+      ],
+      "additionalProperties": false
+    },
+    "Witness": {
+      "type": "object",
+      "properties": {
+        "behavior_key": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+        },
+        "pinned_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "current_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "availability": {
+          "enum": [
+            "AVAILABLE",
+            "MISSING"
+          ]
+        },
+        "applicability": {
+          "enum": [
+            "MATCHES_SIGNAL",
+            "OUTSIDE_SIGNAL",
+            "INSUFFICIENT_FEATURES",
+            "MISSING"
+          ]
+        },
+        "reason": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Code"
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Behavior"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "value_type": {
+                "enum": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "value_type",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "behavior_key",
+        "pinned_revision",
+        "current_revision",
+        "availability",
+        "applicability",
+        "reason",
+        "pinned",
+        "subjects"
+      ],
+      "additionalProperties": false
+    },
+    "FeedbackItem": {
+      "type": "object",
+      "properties": {
+        "feedback_id": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+        },
+        "feedback": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Feedback"
+        },
+        "reviewer": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "current_finding_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "applies_to_current": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "feedback_id",
+        "feedback",
+        "reviewer",
+        "current_finding_revision",
+        "applies_to_current"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "status"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source_epoch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "read_epoch": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+            },
+            "expected_model_version": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "latest": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Latest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "source_epoch",
+            "read_epoch",
+            "expected_model_version",
+            "latest"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "case_list"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CaseSummary"
+              },
+              "maxItems": 50
+            },
+            "filters": {
+              "$ref": "#/$defs/Filters"
+            }
+          },
+          "required": [
+            "items",
+            "filters"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "case_detail"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "case": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/CaseView"
+            },
+            "summary": {
+              "$ref": "#/$defs/CaseSummary"
+            },
+            "core_truncated": {
+              "type": "boolean"
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "finding": {
+                    "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/AnalysisResult"
+                  },
+                  "is_current": {
+                    "type": "boolean"
+                  },
+                  "latest_feedback": {
+                    "anyOf": [
+                      {
+                        "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Feedback"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "finding",
+                  "is_current",
+                  "latest_feedback"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "case",
+            "summary",
+            "core_truncated",
+            "findings"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "behavior"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "behavior": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Behavior"
+            },
+            "current_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "matches_current": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "behavior",
+            "current_revision",
+            "matches_current"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "witnesses"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "case_key": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+            },
+            "finding_key": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+            },
+            "finding_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Witness"
+              },
+              "maxItems": 16
+            },
+            "total_witnesses": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          },
+          "required": [
+            "case_key",
+            "finding_key",
+            "finding_revision",
+            "items",
+            "total_witnesses"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "feedback_log"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FeedbackItem"
+              },
+              "maxItems": 50
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "feedback"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "feedback_id": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Nanoseconds"
+            },
+            "case_key": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Key"
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "feedback_id",
+            "case_key",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "error"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Code"
+            },
+            "reference": {
+              "type": "string",
+              "maxLength": 8
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "code",
+            "reference",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "const": "p24-userid-http-1"
+        },
+        "kind": {
+          "const": "review_context"
+        },
+        "source_scope": {
+          "$ref": "https://github.com/mohamadrezavilani/AnomalyDetection/contracts/userid/v2/schema.json#/$defs/Scope"
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "csrf_token": {
+              "type": "string",
+              "minLength": 32,
+              "maxLength": 256
+            },
+            "reviewer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "verdicts": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "CONFIRMED",
+                  "DISMISSED",
+                  "NEEDS_REVIEW"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "csrf_token",
+            "reviewer",
+            "verdicts"
+          ],
+          "additionalProperties": false
+        },
+        "next_cursor": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "api_version",
+        "kind",
+        "source_scope",
+        "data",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

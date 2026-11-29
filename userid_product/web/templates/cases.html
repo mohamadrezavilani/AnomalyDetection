@@ -1,0 +1,19 @@
+{% extends 'base.html' %}{% block content %}
+<section class="overview" aria-label="خلاصهٔ وضعیت"><div><span>آخرین پنجرهٔ دریافت‌شده</span><strong><bdi>{{ status.latest.end_ns|tehran if status.latest else 'دریافتی منتشر نشده' }}</bdi></strong></div>
+<div><span>وضعیت آخرین تحلیل</span><strong>{{ status.latest.freshness|state_label if status.latest else 'هنوز داده‌ای نیست' }}</strong></div>
+<div><span>پرونده در این صفحه</span><strong>{{ result['items']|length }}</strong></div></section>
+<form class="filters card" method="get" aria-label="فیلتر پرونده‌ها"><label>تا روز (میلادی، تهران)<input type="date" name="date" value="{{ filters.date }}" required></label>
+<label>بازه<select name="days">{% for n in [1,3,7,30] %}<option value="{{ n }}" {{ 'selected' if n==filters.days }}>{{ n }} روز</option>{% endfor %}</select></label>
+<label>UserID<input name="user_id" value="{{ filters.user_id }}" inputmode="numeric" dir="ltr" maxlength="19" placeholder="شناسهٔ دقیق کاربر"></label>
+<label>خدمت<input name="service" value="{{ filters.service }}" dir="ltr" maxlength="160" placeholder="Services.v1/WaterBills"></label>
+<label>پرونده<select name="state">{% for key,label in [('OPEN','باز'),('ACTIVE','نیازمند بررسی'),('ACKNOWLEDGED','بررسی‌شده'),('RESOLVED','کنارگذاشته‌شده'),('ARCHIVED','یافته‌های پیشین'),('ALL','همه')] %}<option value="{{ key }}" {{ 'selected' if key==filters.state }}>{{ label }}</option>{% endfor %}</select></label>
+<button>نمایش</button></form>
+<p class="muted">نبود پرونده، عادی بودن همهٔ روش‌ها را اثبات نمی‌کند. <a href="{{ url_for('readiness') }}">آمادگی و پوشش تحلیل را ببینید.</a></p>
+<section class="card table-wrap"><table class="case-list"><thead><tr><th>موجودیت</th><th>چه چیزی غیرعادی است؟</th><th>پنجرهٔ تحلیل</th><th>بررسی و تازگی</th><th></th></tr></thead><tbody>
+{% for c in result['items'] %}<tr><td><strong><bdi>{{ c|entity_label }}</bdi></strong>{% if c.entity_type=='ACTOR' %}<small>نوع شناسه: {{ 'حساب' if c.identity.kind=='ACCOUNT' else 'مهمان' if c.identity.kind=='GUEST' else 'نامشخص' }}</small>{% endif %}</td>
+<td><strong>{{ c.preview.method|method_label }}</strong><small>مشاهده {{ c.preview.observed|metric }} · آستانه {{ c.preview.threshold|metric }} {{ c.preview.details.unit|unit_label }}</small><small>{{ c.current_count }} یافتهٔ جاری از {{ c.finding_count }} یافتهٔ پرونده</small></td>
+<td><time><bdi>{{ c.window_start_ns|tehran }}</bdi></time><small>تا <bdi>{{ c.window_end_ns|tehran }}</bdi></small></td><td><span class="badge {{ 'subtle' if c.state!='ACTIVE' else 'attention' }}">{{ c.state|state_label }}</span><small class="{{ 'warning-text' if c.freshness!='FRESH' }}">{{ c.freshness|state_label }}</small></td>
+<td><a class="button" href="{{ url_for('case_detail',key=c.case_key) }}">بررسی پرونده</a></td></tr>
+{% else %}<tr><td colspan="5" class="empty"><strong>پرونده‌ای با این فیلترها دیده نشد.</strong><p>بازه و وضعیت پرونده را بررسی کنید. کمبود سابقه و نبود داده در صفحهٔ آمادگی جدا مشخص‌اند.</p></td></tr>{% endfor %}</tbody></table></section>
+{% if next_url %}<div class="pagination"><a class="button" href="{{ next_url }}">صفحهٔ بعد</a></div>{% endif %}
+{% endblock %}

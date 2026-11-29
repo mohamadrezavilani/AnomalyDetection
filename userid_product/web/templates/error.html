@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<section class="card error"><h2>اطلاعات به‌طور کامل دریافت نشد</h2><p>{{ message }}</p><p class="muted">کد پیگیری <bdi class="mono">{{ reference }}</bdi> · <bdi>{{ code }}</bdi></p><p><a class="button" href="{{ url_for('cases') }}">باز کردن فهرست از ابتدا</a></p></section>{% endblock %}

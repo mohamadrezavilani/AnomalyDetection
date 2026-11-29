@@ -391,7 +391,16 @@ class Repository:
         if verdict not in ("CONFIRMED","DISMISSED","NEEDS_REVIEW") or not isinstance(note,str) or len(note)>4000 or not isinstance(reviewer,str) or not 1<=len(reviewer)<=128:
             raise StorageError("FEEDBACK_INVALID")
         with self.transaction():
-            self.database.guard()
-            row = self.conn.execute("""INSERT INTO userid.feedback(source_scope,finding_key,finding_revision,verdict,note,reviewer,recorded_at_ns)
-                VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING feedback_id""",(source_scope,finding_key,finding_revision,verdict,note,reviewer,time.time_ns())).fetchone()
+            self._lock(source_scope)
+            return self._record_feedback(source_scope,finding_key,finding_revision,verdict,note,reviewer)
+
+    def _record_feedback(self,source_scope,finding_key,finding_revision,verdict,note,reviewer):
+        """Caller owns the transaction/source lock and has validated the input."""
+        previous=self.conn.execute("""SELECT verdict FROM userid.feedback WHERE source_scope=%s
+            AND finding_key=%s AND finding_revision=%s ORDER BY feedback_id DESC LIMIT 1""",
+            (source_scope,finding_key,finding_revision)).fetchone()
+        row=self.conn.execute("""INSERT INTO userid.feedback(source_scope,finding_key,finding_revision,verdict,note,reviewer,recorded_at_ns)
+            VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING feedback_id""",(source_scope,finding_key,finding_revision,verdict,note,reviewer,time.time_ns())).fetchone()
+        from userid_product.read_model import feedback_changed
+        feedback_changed(self.conn,source_scope,finding_key,finding_revision,previous["verdict"] if previous else None,verdict)
         return str(row["feedback_id"])

@@ -6,7 +6,7 @@
 
 UserID نرمال‌شده رشتهٔ ASCII مثبت با نمایش استاندارد و در بازهٔ ۱ تا ۹۲۲۳۳۷۲۰۳۶۸۵۴۷۷۵۸۰۷ است. عدد صحیح دقیق Python/ES می‌تواند طبق همین قرارداد به رشته تبدیل شود؛ float، bool، توان علمی، رقم فارسی، فاصله، علامت جمع، صفر پیشرو، صفر، مقدار منفی و ماسک شناسهٔ معتبر نمی‌سازند. معنای کسب‌وکاری صفر همچنان تأیید نشده و actor صفر ایجاد نمی‌شود.
 
-RequestID این پروفایل از Guid.NewGuid منبع می‌آید و در مرز نرمال‌شده ۳۲ hex کوچک بدون خط تیره است. در هر ۳۰۶٬۹۳۵ سند چهار پنجره، GUID خط‌تیره‌دار واقعی دیده شد. ورودی ۸-۴-۴-۴-۱۲ یا ۳۲ رقم hex فقط پس از بررسی کامل قالب به حروف کوچک و بدون خط تیره تبدیل می‌شود. GUID تهی، فاصله و خط تیره در جای نادرست رد می‌شوند. تابع canonical_request_id همین مرز را آزمون‌پذیر می‌کند. دادهٔ فاقد RequestID یا با قالب نامعتبر به یک درخواست مشترک متصل نمی‌شود؛ در diagnostics محدود و شمارش پوشش باقی می‌ماند. پشتیبانی از RequestID opaque آینده، تغییر قرارداد می‌خواهد.
+RequestID این پروفایل از Guid.NewGuid منبع می‌آید و در مرز نرمال‌شده ۳۲ hex کوچک بدون خط تیره است. ورودی ۸-۴-۴-۴-۱۲ یا ۳۲ رقم hex فقط پس از بررسی کامل قالب به حروف کوچک و بدون خط تیره تبدیل می‌شود. GUID تهی، فاصله و خط تیره در جای نادرست رد می‌شوند. تابع canonical_request_id همین مرز را آزمون‌پذیر می‌کند. دادهٔ فاقد RequestID یا با قالب نامعتبر به یک درخواست مشترک متصل نمی‌شود؛ در diagnostics محدود و شمارش پوشش باقی می‌ماند. پشتیبانی از RequestID opaque آینده، تغییر قرارداد می‌خواهد.
 
 source_scope صریح، پایدار و مستقل از IP/UA است؛ مانند pishkhan24:production:core. محیط و قلمرو حساب را از نمونهٔ UserID حدس نمی‌زنیم. UserID هم‌نام در payload یا provider، متعلق به این قرارداد هویت نیست.
 
@@ -74,7 +74,7 @@ data.feature_snapshot همان قالب کراندار WP01 را دارد. targe
 
 service_eligible به service_key منتسب نیاز دارد. برای درخواست‌های دارای هدف ورودی معتبر، نتیجهٔ موفق، خطا و نامعلوم در شمار اهداف اثر ندارد. در ردِ پیش از اجرای خدمت، attempt با شاهد مقصد حفظ می‌شود. مقصد تنها نام خدمت است. بدون شاهد مستقل خودِ هدف، شناسهٔ قبض به آن درخواست نسبت داده نمی‌شود.
 
-REPORTED_SUCCESS برای پایان API به کد دقیق G00000 و واژهٔ ASCII successful با تطبیق مستقل از بزرگی حروف وابسته است. api_name املای اصلی را حفظ می‌کند. هر ۶۳٬۱۳۵ پیام پایان HTTP با این کد در چهار پنجره، واژهٔ successful با حروف کوچک داشتند. کد یا نام نامطمئن می‌تواند UNKNOWN بماند. business_state مستقل است و نتیجهٔ مالی در برنامهٔ پایه OUT_OF_SCOPE می‌ماند. پاسخ موفق provider جانبی، نتیجهٔ نهایی را عوض نمی‌کند.
+REPORTED_SUCCESS برای پایان API به کد دقیق G00000 و واژهٔ ASCII successful با تطبیق مستقل از بزرگی حروف وابسته است. api_name املای اصلی را حفظ می‌کند. کد یا نام نامطمئن می‌تواند UNKNOWN بماند. business_state مستقل است و نتیجهٔ مالی در برنامهٔ پایه OUT_OF_SCOPE می‌ماند. پاسخ موفق provider جانبی، نتیجهٔ نهایی را عوض نمی‌کند.
 
 ## observations و CR-001
 
@@ -119,3 +119,7 @@ AnalysisResult اکنون ۳۰ method و status=OUT_OF_SCOPE دارد. details �
 کلید finding برابر SHA-256 از JSON array فشردهٔ ["userid-finding-1", scope, window_start_ns, method, entity_type+":"+entity_key, dimension, horizon_windows, model_version] است. repository نسخهٔ finding را تعیین می‌کند. مدل، policy و اثر انگشت کد/قرارداد را به نام مرجع اضافه می‌کند؛ source/reference fence و شاهد revision همچنان اجباری‌اند. کف cold-start هدف فعال نشده است.
 
 AnalysisBatch رابط داخلی پایتون با summary/entities/findings/health است، نه نهمین DTO عمومی. snapshot با include_entities=True و commit_analysis با entities صریح، ردیف‌های خلاصه را در همان تراکنش نتیجه/ACK می‌خواند و ثبت می‌کند. خلاصهٔ window، root hash entityها را دارد. history مرجع و entityها تغییرناپذیر است. فقط ANOMALY به finding تبدیل می‌شود؛ NORMAL و insufficient در health و decision digest حفظ می‌شوند. برای روش بدون entity، health یک علامت ناکافی بودن با NO_ELIGIBLE_ENTITY است، نه شمار یک کاربر؛ decision_count فقط تعداد DTOهای واقعیِ ارزیابی‌شده را می‌شمارد.
+
+## افزودهٔ HTTP در CR-005
+
+قرارداد HTTP نسخهٔ جداگانهٔ p24-userid-http-1 دارد و DTOهای v3 را با resolver محلی مصرف می‌کند. core v3 و نسخهٔ feature/identity/model تغییر نکرده‌اند. envelope با api_version/kind/source_scope/data/next_cursor و ۹ مثال مصنوعی در contracts/userid/http/v1 است. [WEB_FA](WEB_FA.md) مرجع مسیرها، صفحه‌بندی و freshness و ثبت نظر است. CaseView اصلی حداکثر ۳۲ یافته دارد؛ core_truncated و صفحهٔ data.findings امکان بررسی همهٔ یافته‌ها را صریح می‌کنند. latest_feedback هر یافته فقط به همان key/revision متصل است؛ witness availability و انطباق آن با سیگنال جدا گزارش می‌شوند. API نامعلوم یا read model ناقص، نتیجهٔ NORMAL تولید نمی‌کند.

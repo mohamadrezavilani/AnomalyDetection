@@ -2,19 +2,20 @@
 
 WP00 architecture and WP01 source/identity/extraction were integrated in PRs 91 and 93.
 The WP00 contract review includes compatibility with the real WP01 producer.
-WP02 was integrated in PR 94 (c927446). The owner's next request assigns
-**WP03 UserID detectors and causal references** to this conversation, including
-necessary versioned producer/storage extensions, native tests and merge.
+WP02 was integrated in PR 94 (c927446), WP03 in PR 95 (d51765d).
+The owner explicitly assigns **WP04 UserID API, frontend, cases and feedback**
+while the manager's independent review continues. Preserve the reviewed detector
+code and coordinate any necessary read/storage extension through CR-005.
 Read `Pishkhan24_Project_Roadmap.md` and `docs/userid/MASTER_PLAN_FA.md`,
 then the assigned work package. The UserID rebuild contracts live in
 `contracts/userid/v3/`; schema, semantic validator and examples are one contract.
 
-- WP03 may implement `userid_product/analysis`, additive migrations, versioned
-  extraction observations, causal storage, qualification and documentation.
+- WP04 may implement `userid_product/web`, an additive read-model migration,
+  atomic read projections, versioned HTTP contracts, browser/native tests and docs.
   Test and merge the reviewed result to main under the owner's authorization.
-- WP04-WP06 are not automatically assigned. Do not implement UI,
-  production collectors or deployment implicitly.
-- Preserve the current Compact runtime bytes and its manifests in WP02.
+- WP05-WP06 are not automatically assigned. Do not implement production
+  collectors or deployment implicitly.
+- Preserve the current Compact runtime bytes and its manifests in WP04.
   The current version must remain available for presentation. Do not start or
   stop collectors, change production DBs or deploy this phase. Disposable local
   p24_userid_test_* databases are authorized for native WP02 verification.

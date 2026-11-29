@@ -1,6 +1,6 @@
 # هماهنگی و تصمیم‌های بازطراحی UserID
 
-نسخهٔ مرجع مشترک **۱٫۷**؛ WP00، WP01 و WP02 و بازبینی‌های CR-002/003 ادغام شده‌اند. مأموریت جاری مالک WP03 است؛ پیاده‌سازی روش‌ها و تغییر مرزی لازم، آزمون و ادغام main مجاز است. WP04 تا WP06 و نصب جدا هستند.
+نسخهٔ مرجع مشترک **۱٫۸**؛ WP00، WP01 و WP02 و بازبینی‌های CR-002/003 ادغام شده‌اند. WP03 نیز در PR 95 ادغام شد. مأموریت جاری WP04 است؛ وب و read API و تغییر افزایشی ذخیره، آزمون و ادغام main مجازند. ارزیابی مستقل مدیر ادامه دارد. WP05/WP06 و نصب جدا هستند.
 
 ## تصمیم‌ها
 
@@ -67,7 +67,7 @@ CR شامل شناسه، علت و شاهد، نسخهٔ فعلی/جدید، ب�
 - اثر: WP01 producer و WP02/WP03/WP04 مصرف‌کنندگان آینده؛ identity policy، feature version، کلیدها و RuntimeConfig ثابت‌اند. kind حساب از IP/UA یا Login استنتاج نمی‌شود.
 - سازگاری: consumer نسخهٔ ۱ را به ۱٫۱ تغییرنام نمی‌دهد؛ نسخهٔ ناشناخته صریح رد می‌شود. WP02 تا WP06 هنوز تخصیص/استقرار ندارند و دادهٔ تولید UserID برای migration وجود ندارد. migration=NONE.
 - rollback: بازگشت commitهای همین بسته فقط producer/قرارداد جدید را برمی‌گرداند؛ نصب قدیمی، فایل‌های runtime و manifestهایش تغییر نکرده‌اند. پس از ساخت مصرف‌کننده/DB جدید، rollback باید آن وابستگی‌ها را نیز نسخه‌دار لحاظ کند.
-- آزمون: انطباق همهٔ fixtureها، بازپخش چهار capture واقعی، جفت کد/نام دقیق، خاموش‌بودن eligibility اجرای عادی برای attempt، زمینهٔ نامعتبر/جای‌نگهدار، حفظ منشأ و زمان، و رد نسخهٔ قدیمی.
+- آزمون: انطباق همهٔ fixtureها، بازپخش خصوصی منبع، جفت کد/نام دقیق، خاموش‌بودن eligibility اجرای عادی برای attempt، زمینهٔ نامعتبر/جای‌نگهدار، حفظ منشأ و زمان، و رد نسخهٔ قدیمی.
 
 ## CR-002
 
@@ -108,11 +108,20 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - حدود و پذیرش: default lookback=288؛ روز/هفته و cohort تقویمی با این مقدار آماده نمی‌شوند. reducer و oracle آن‌ها موجود است؛ history/lookback، بودجه و ظرفیت پرتراکم در qualification بعدی صریح بررسی می‌شوند. [راهنمای روش‌ها](DETECTORS_FA.md) و [نگاشت ۳۰ معیار](CRITERIA_STATUS.csv) مرجع فعلی‌اند.
 - مصرف WP04: فقط ANOMALY در finding ذخیره می‌شود؛ health و reasons و decision_digest از summary خوانده شوند. نبود finding معادل NORMAL نیست. feedback فقط با finding_revision، witness با behavior_revision و baseline با fingerprint/reference vector قابل مصرف است. تغییر هویت، یافتهٔ فعلی را کنار می‌گذارد و سابقهٔ feedback را حفظ می‌کند.
 
+## CR-005 — وب و نمای خواندن WP04
+
+- علت: فهرست اپراتور نباید برای هر درخواست روی JSON سنگین یافته‌ها اسکن کند؛ بازخورد نسخهٔ کهنه و جایگزینی شاهد تاریخی با رفتار تازه نیز معنای تحلیل را مخدوش می‌کند.
+- نسخه: قرارداد مرکزی p24-userid-3، feature/identity و مدل WP03 ثابت‌اند. HTTP مستقل p24-userid-http-1، schema/examples/semantic validator و نمای userid-read-model-1 افزوده می‌شوند؛ breaking relabel روی دادهٔ قبلی انجام نمی‌شود.
+- ذخیره: migration 003 افزایشی و checksumدار، projection با نتیجه/ACK اتمیک، feedback با projection وضعیت و شناسهٔ ارسال یک‌باره اتمیک است. SQL 001/002 و نصب Compact تغییر نکرده‌اند. DB جدید یا UserID موجود فقط با فرمان صریح migrate می‌شود؛ HTTP خودکار DDL یا backfill اجرا نمی‌کند.
+- معنا: کلید پرونده به source/window/entity/model بسته است؛ freshness بر revision/dirty/ACK همان پنجره و مدل است، نه برابری epoch سراسری. CaseView حداکثر ۳۲ یافته دارد و envelope همهٔ یافته‌ها را با pagination و core_truncated صریح عرضه می‌کند. نظر قدیمی و شاهد behavior_revision حفظ می‌شوند؛ شاهد نامنطبق بر محور/دوره با برچسب صریح نشان داده می‌شود.
+- سازگاری/rollback: Writer WP03 بدون migration 003 مسیر قبلی را حفظ می‌کند؛ HTTP ناقص‌بودن read model را 503 می‌دهد. بازسازی projection batchدار و صریح است و detector را اجرا نمی‌کند. بازگشت کد، DB را حذف یا Writer قدیمی را فعال نمی‌کند؛ استقرار/restore بر عهدهٔ WP05 است.
+- آزمون: قرارداد HTTP و دقت رشتهٔ Int64، native استخراج تا API و نظر، قفل/rollback/بازتحلیل/پین تاریخی، timeout واقعی، projection rebuild و Chromium واقعی. شرح و نتیجهٔ قطعی در [WEB_FA](WEB_FA.md)، PR و سند مشترک ثبت می‌شوند؛ پایلوت/دقت تولید پذیرش WP06 هستند.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.7"
+document_version: "1.8"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha
