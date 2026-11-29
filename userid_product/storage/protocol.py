@@ -40,10 +40,12 @@ class StorageLimits:
     dirty_windows: int = 500_000
     expiry_batch: int = 60_000
     manifest_purge_batch: int = 1_000_000
-    reference_windows: int = 2016
+    reference_windows: int = 40320
     findings: int = 10_000
     result_bytes: int = 16_777_216
     summary_bytes: int = 262_144
+    entity_rows: int = 200_000
+    entity_bytes: int = 134_217_728
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class AnalysisSnapshot:
     source_window: dict
     behaviors: tuple
     references: tuple
+    include_entities: bool = False
 
     @property
     def fence(self):

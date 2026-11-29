@@ -10,6 +10,8 @@ on:
       - 'tests/test_userid_extraction.py'
       - 'tests/test_userid_storage_contracts.py'
       - 'tests/userid_storage_fixtures.py'
+      - 'tests/test_userid_analysis*'
+      - 'tests/userid_analysis_fixtures.py'
       - 'AGENTS.md'
       - 'README.md'
       - 'Pishkhan24_Project_Roadmap.md'
@@ -25,6 +27,8 @@ on:
       - 'tests/test_userid_extraction.py'
       - 'tests/test_userid_storage_contracts.py'
       - 'tests/userid_storage_fixtures.py'
+      - 'tests/test_userid_analysis*'
+      - 'tests/userid_analysis_fixtures.py'
       - '.github/workflows/userid-contracts.yml'
   workflow_dispatch:
 permissions:
@@ -44,7 +48,7 @@ jobs:
       - name: Install isolated conformance and legacy regression dependencies
         run: python -m pip install -r requirements-userid.txt -r requirements-compact.txt
       - name: Validate contract examples and invariants
-        run: python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts
+        run: python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts tests.test_userid_analysis
       - name: Validate documented example command
         run: python -B -m contracts.userid.validate
       - name: Check preserved legacy extraction and content behavior

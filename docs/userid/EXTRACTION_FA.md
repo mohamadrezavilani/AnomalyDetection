@@ -130,3 +130,7 @@ python -B -m userid_product.replay capture1.json.gz capture2.json.gz --scope pis
 این ۵٬۰۱۶ شناسه، تعداد حساب واردشده نیستند. missing UID، unknown kind و فقدان anomaly سه موضوع متفاوت‌اند. نمونهٔ ۲۰دقیقه‌ای برای ظرفیت/تاریخچهٔ مدل نمایندهٔ کافی نیست. گزارش ماشین خصوصی بازپخش، شمارش state/role/attempt و eligibility و اندازهٔ state و زمان محاسبه را جدا دارد؛ زمان آن همراه validation توسعه است و latency زنده محسوب نمی‌شود.
 
 NOT_RUN: اتصال ES زنده، PostgreSQL بومی، cursor/ACK/recovery، صحت Detector، مرورگر، پایداری/ظرفیت تولید، پایلوت هشت‌ساعته و نصب. نصب یا دستور تغییری روی سرور برای این تحویل لازم نیست. Q01 SQL Info/Verify/LogOut، Q02 metadata نوع هویت، Q03 mapping/rollout، Q04 Task/پورت واقعی، Q05 نگاشت تاریخی و Q06 تاریخچه/دقت روش‌ها باز هستند. WP02 می‌تواند با قرارداد حاضر شروع شود؛ نوع حساب تا دریافت شاهد، ناشناخته می‌ماند.
+
+## رابط جاری پس از WP03
+
+رسیدها و digestهای بالا مربوط به تحویل تاریخی WP01 هستند. CR-004، قرارداد فعال را به p24-userid-3 و ویژگی به userid-features-3 و observations به نسخهٔ ۲ برده است؛ identity policy نسخهٔ ۲ حفظ شده است. producer/state/extractor نسخهٔ ۳ زمان HTTP و span، trace کراندار و idempotent و reported provider outcome را منتقل می‌کند. checkpoint نسخهٔ ۲ relabel نمی‌شود. [DETECTORS_FA](DETECTORS_FA.md) و schema v3 مرجع مصرف فعلی‌اند؛ استخراج همچنان خودش collector یا DB/وب راه‌اندازی نمی‌کند.

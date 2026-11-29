@@ -1,8 +1,6 @@
-# قرارداد داده و یکپارچه‌سازی UserID نسخهٔ ۲٫۱
+# قرارداد داده و یکپارچه‌سازی UserID نسخهٔ ۳
 
-قرارداد جاری p24-userid-2.1، سیاست هویت userid-identity-2 و نسخهٔ ویژگی userid-features-2 است. شاخهٔ v2 خانوادهٔ اصلی قرارداد است؛ CR-003، document_digest گواهی منبع را اضافه می‌کند. WP01 تولیدکننده و WP02 ذخیره/migration مستقل را پیاده‌سازی کرده‌اند؛ Detector و نصب متعلق به بسته‌های بعدند.
-
-[Schema](../../contracts/userid/v2/schema.json) و [مثال‌های مصنوعی](../../contracts/userid/v2/examples.json) در contracts/userid/v2 ریشهٔ مخزن هستند. اعتبارسنج مرجع در contracts/userid/validate.py فقط ابزار conformance آفلاین است؛ خودبه‌خود به runtime وصل نمی‌شود.
+قرارداد جاری p24-userid-3، سیاست هویت userid-identity-2 و ویژگی userid-features-3 است. CR-004 مرز تحلیل WP03 را تکمیل می‌کند. schema و نمونهٔ فعال در [v3](../../contracts/userid/v3/schema.json) و [examples](../../contracts/userid/v3/examples.json) هستند؛ v1/v2 مدارک تاریخی تغییرناکرده‌اند. producer/state نسخهٔ ۳ و storage نسخهٔ ۲ هستند. نسخهٔ ناشناخته رد می‌شود و relabel کردن DB یا state قدیمی مجاز نیست. شرح پیاده‌سازی [DETECTORS_FA](DETECTORS_FA.md) مرجع مصرف WP04 است.
 
 ## شناسه و قالب‌های دقیق
 
@@ -111,3 +109,13 @@ python -B -m contracts.userid.validate
 ```
 
 این وابستگی در محیط تست قرارداد نصب می‌شود و requirements نصب قدیمی تغییر نکرده است. ابزار از Draft202012Validator همراه FormatChecker استفاده می‌کند؛ format به تنهایی enforcement نیست. مرجع API: https://python-jsonschema.readthedocs.io/en/v4.25.1/validate/ .
+
+## افزوده‌های CR-004 در نسخهٔ ۳
+
+observations نسخهٔ ۲ سه بخش دارد: timing با reported_duration_ms و first/last_evidence_ns؛ trace با مسیر، زمان، شمار دقیق رویدادهای معنایی متمایز، count_complete و limited؛ business با وضعیت OBSERVED/UNAVAILABLE و provider/code/reported_class/observed_at_ns و catalog_sha256. span و trace زمانی باید به known_at_ns محدود و ترتیبشان صحیح باشد. replay و کپی یک رویداد، شمارش trace را زیاد نمی‌کند. محدودیت شمارش در همان مؤلفه حفظ می‌شود.
+
+AnalysisResult اکنون ۳۰ method و status=OUT_OF_SCOPE دارد. details شامل policy_version، metric/unit، reference_mode، horizon_windows، پوشش، جهت tail، median/MAD، نوع score و limitations است. schema، validator و examples هم‌زمان تغییر کرده‌اند. OUT_OF_SCOPE نه NORMAL است و نه INVALID_INPUT؛ payment_result از آن برای دامنهٔ مالی استفاده می‌کند. OTP گزارش کد LoginByOTP است و شاهد Verified نیست.
+
+کلید finding برابر SHA-256 از JSON array فشردهٔ ["userid-finding-1", scope, window_start_ns, method, entity_type+":"+entity_key, dimension, horizon_windows, model_version] است. repository نسخهٔ finding را تعیین می‌کند. مدل، policy و اثر انگشت کد/قرارداد را به نام مرجع اضافه می‌کند؛ source/reference fence و شاهد revision همچنان اجباری‌اند. کف cold-start هدف فعال نشده است.
+
+AnalysisBatch رابط داخلی پایتون با summary/entities/findings/health است، نه نهمین DTO عمومی. snapshot با include_entities=True و commit_analysis با entities صریح، ردیف‌های خلاصه را در همان تراکنش نتیجه/ACK می‌خواند و ثبت می‌کند. خلاصهٔ window، root hash entityها را دارد. history مرجع و entityها تغییرناپذیر است. فقط ANOMALY به finding تبدیل می‌شود؛ NORMAL و insufficient در health و decision digest حفظ می‌شوند. برای روش بدون entity، health یک علامت ناکافی بودن با NO_ELIGIBLE_ENTITY است، نه شمار یک کاربر؛ decision_count فقط تعداد DTOهای واقعیِ ارزیابی‌شده را می‌شمارد.

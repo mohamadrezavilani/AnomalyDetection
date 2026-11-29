@@ -15,7 +15,7 @@ from compact_behavior.version import verify
 from contracts.userid import CONTRACT_VERSION, FEATURE_VERSION, IDENTITY_POLICY_VERSION
 from contracts.userid.validate import key, validate_record
 from . import EXTRACTOR_VERSION, STATE_VERSION, OBSERVATIONS_VERSION
-from . import identity, source
+from . import identity, source, observations
 
 PINNED_CONTENT_SHA256 = "1eeea74603931361c41a39679bb654cd164497cae549854f46f6739b1103a752"
 PINNED_ROLE_CATALOG_SHA256 = "05ebff4db5829cc2f72a73e2813dce3002f7afd26793c9efd61947d246005d92"
@@ -76,7 +76,8 @@ def fragment(record):
                     entry.update(payload.packed(cleaned, inquiry_input=direction == "inputs"))
     return dict(version=STATE_VERSION, extractor_version=EXTRACTOR_VERSION,
                 source_scope=record["source_scope"], request_id=rid,
-                known_at_ns=record["seen_at_ns"], identity=identity.from_record(record), facts=facts)
+                known_at_ns=record["seen_at_ns"], identity=identity.from_record(record), facts=facts,
+                trace=observations.fragment(row,record["event_time_ns"],record["message"]))
 
 
 def _check(state):
@@ -112,11 +113,12 @@ def merge(left, right, limits=Limits(), *, _check_size=True):
         if (left["source_scope"], left["request_id"]) != (right["source_scope"], right["request_id"]):
             raise identity.BoundaryError("REQUEST_STATE_SCOPE_OR_ID_MISMATCH")
         result = dict(right, identity=identity.merge(left["identity"], right["identity"], right["source_scope"]),
+                      trace=observations.merge(left["trace"],right["trace"]),
                       facts=content.merge(left["facts"], right["facts"], limits,
                                           _check_size=False, _normalized=True))
         # Identical replay never moves knowledge time forward. First-seen time
         # in sampled provenance is also merged by minimum, not the replay clock.
-        unchanged = (result["facts"] == left["facts"]
+        unchanged = (result["facts"] == left["facts"] and result["trace"] == left["trace"]
                      and _source_identity(result["identity"]) == _source_identity(left["identity"]))
         result["known_at_ns"] = (left["known_at_ns"] if unchanged
                                  else str(max(int(left["known_at_ns"]), int(right["known_at_ns"]))))
@@ -253,7 +255,9 @@ def materialize(state, *, revision=1):
                 features=features, quality=sorted(quality),
                 observations=dict(version=OBSERVATIONS_VERSION,
                                   service_binding=body["service_binding"] if body else "UNAVAILABLE",
-                                  request_context=_context(facts), attempt=attempt))
+                                  request_context=_context(facts), attempt=attempt,
+                                  timing=observations.timing(facts,body),trace=observations.trace(state["trace"]),
+                                  business=observations.business(facts,body)))
 
 
 def behavior_hash(behavior):

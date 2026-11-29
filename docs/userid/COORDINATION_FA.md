@@ -1,6 +1,6 @@
-# تصمیم‌های معماری و برنامهٔ ادغام
+# هماهنگی و تصمیم‌های بازطراحی UserID
 
-نسخهٔ مرجع مشترک ۱٫۶؛ تصمیم‌های WP00، CR-001 و بازبینی CR-002 حفظ شده‌اند. WP02 با دستور بعدی مالک اجرا می‌شود و CR-003 مرز گواهی منبع/ذخیره را تکمیل می‌کند؛ WP03 تا WP06 خودکار فعال نمی‌شوند.
+نسخهٔ مرجع مشترک **۱٫۷**؛ WP00، WP01 و WP02 و بازبینی‌های CR-002/003 ادغام شده‌اند. مأموریت جاری مالک WP03 است؛ پیاده‌سازی روش‌ها و تغییر مرزی لازم، آزمون و ادغام main مجاز است. WP04 تا WP06 و نصب جدا هستند.
 
 ## تصمیم‌ها
 
@@ -97,16 +97,27 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - سازگاری/rollback: مصرف‌کنندهٔ ۲، payload نسخهٔ ۲٫۱ را صرفاً تغییرنام نمی‌دهد. state خصوصیِ ۲ و الگوریتم کلیدها تغییر نکرده‌اند. migration فقط برای DB جدید است؛ انتقال DB/baseline سشن وجود ندارد. rollback کد، DB را حذف یا Writer قدیمی را فعال نمی‌کند. قرارداد تاریخی v1 دست‌نخورده است.
 - آزمون: manifest، mutation/removal، رقابت دو Writer، rollback/قطع backend، هویت دیررس و retraction، sealing/expiry، snapshot علّی و fence/ACK، تاریخچه/feedback، تطبیق digest دادهٔ ذخیره‌شده با replay و recovery پس از SIGKILL در PostgreSQL آزمایشی.
 
+## CR-004 — مرز و تحلیل UserID در WP03
+
+- وضعیت: پیاده‌سازی و آزمون هم‌زمان producer/contract/storage/detectors؛ رسید قطعی ادغام در PR تحویل و سند مشترک ثبت می‌شود. مبنا c92744657be200c79424704750e264f98816029f است.
+- علت: normalized Behavior مدت HTTP، span و trace و reported provider را منتقل نمی‌کرد؛ summary تک‌ردیفی نیز برای entityهای UserID کافی نبود. عنوان روش بدون شاهد و حداقل مرجع، اجرای Detector محسوب نمی‌شود.
+- نسخه: p24-userid-3، userid-features-3، observations-2، state/extractor-3 و storage-2؛ identity-2 و کلید actor/behavior حفظ می‌شوند. schema/examples فعال v3 هستند؛ v1/v2 و SQL 001 تغییر نکرده‌اند. DB یا state قدیمی relabel نمی‌شود. نصب جدید هنوز DB تولید ندارد؛ replay از capture در DB مستقل تازه روش qualification است.
+- افزوده‌ها: timing، trace کراندار و idempotent با count_complete، reported provider evidence، ۳۰ method، details و OUT_OF_SCOPE. مدل اثر انگشت کد/پارامتر/قرارداد دارد. کلید finding با model/horizon/dimension به نسخهٔ روش بسته است. summary entity و تاریخچه و vector مرجع در تراکنش نتیجه/ACK ثبت می‌شوند. تغییر کدِ درحال اجرا خطای نیاز به restart می‌دهد.
+- دامنهٔ مالی OUT_OF_SCOPE است. OTP فقط reported API code در Core.v1/LoginByOTP است؛ Verified/login موفق و نوع حساب ادعا نمی‌شوند. چندسشن به جمعیت UserID بازتعریف شده؛ مقدار Session ماسک‌شده بازسازی نمی‌شود.
+- تصمیم cold-start در چارچوب قرارداد پایه: مرجع ناکافی همچنان INSUFFICIENT_DATA است. اعداد ۱۰/۱۲ هدف سشن فعال نشده‌اند. فعال کردن کف جدید، تصمیم نسخه‌دار مالک و calibration مستقل می‌خواهد؛ نبود این تصمیم اجرای آماری فعلی را متوقف نکرده است.
+- حدود و پذیرش: default lookback=288؛ روز/هفته و cohort تقویمی با این مقدار آماده نمی‌شوند. reducer و oracle آن‌ها موجود است؛ history/lookback، بودجه و ظرفیت پرتراکم در qualification بعدی صریح بررسی می‌شوند. [راهنمای روش‌ها](DETECTORS_FA.md) و [نگاشت ۳۰ معیار](CRITERIA_STATUS.csv) مرجع فعلی‌اند.
+- مصرف WP04: فقط ANOMALY در finding ذخیره می‌شود؛ health و reasons و decision_digest از summary خوانده شوند. نبود finding معادل NORMAL نیست. feedback فقط با finding_revision، witness با behavior_revision و baseline با fingerprint/reference vector قابل مصرف است. تغییر هویت، یافتهٔ فعلی را کنار می‌گذارد و سابقهٔ feedback را حفظ می‌کند.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.6"
+document_version: "1.7"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha
 result_commit: exact-sha-or-NOT_CREATED
-contract_versions: p24-userid-2.1 / userid-identity-2 / userid-features-2
+contract_versions: p24-userid-3 / userid-identity-2 / userid-features-3
 status: READY | IN_PROGRESS | BLOCKED | REVIEW | VERIFIED | INTEGRATED
 files_changed: paths
 contract_changes: NONE-or-CR-id

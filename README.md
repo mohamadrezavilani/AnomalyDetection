@@ -8,8 +8,9 @@ activation is introduced by these development packages.
 Start with the [current roadmap](Pishkhan24_Project_Roadmap.md) and the
 [shared master plan](docs/userid/MASTER_PLAN_FA.md). WP00 architecture was merged
 first; WP01 now supplies an independent offline source/identity/extraction path.
-WP02 now supplies guarded independent PostgreSQL storage. WP03-WP06 remain
-separate work packages; importing storage starts no service or connection.
+WP02 supplies guarded independent PostgreSQL storage. WP03 supplies causal
+UserID analysis and atomic publication of summaries, findings and health.
+WP04-WP06 remain separate work packages; importing starts no service or connection.
 
 | Read | Purpose |
 |---|---|
@@ -18,8 +19,10 @@ separate work packages; importing storage starts no service or connection.
 | [Coordination](docs/userid/COORDINATION_FA.md) | Ownership, decisions, integration order and handoff |
 | [WP01 implementation and handoff](docs/userid/EXTRACTION_FA.md) | Source completeness, identity, replay, budgets and WP02 interface |
 | [WP02 storage and handoff](docs/userid/STORAGE_FA.md) | Migration, publication/recovery, revisions, retention and the WP03 interface |
-| [JSON schema](contracts/userid/v2/schema.json) | Normalized boundary structure |
-| [Synthetic examples](contracts/userid/v2/examples.json) | Shared fixtures without private captures |
+| [WP03 detectors and handoff](docs/userid/DETECTORS_FA.md) | Methods, evidence, readiness, budgets, retention and qualification |
+| [30-criterion mapping](docs/userid/CRITERIA_STATUS.csv) | Historical criteria mapped to explicit UserID semantics and limits |
+| [JSON schema](contracts/userid/v3/schema.json) | Normalized boundary structure |
+| [Synthetic examples](contracts/userid/v3/examples.json) | Shared fixtures without private captures |
 | [Legacy Compact runbook](compact_product/README_FA.md) | Existing installation and its historical behavior |
 
 The new web will use port **5022** and an independent database. The old web
@@ -31,7 +34,7 @@ Contract conformance checks:
 
 ```text
 python -m pip install -r requirements-userid.txt
-python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts
+python -B -m unittest -v tests.test_userid_contracts tests.test_userid_extraction tests.test_userid_storage_contracts tests.test_userid_analysis
 python -B -m contracts.userid.validate
 ```
 
@@ -39,6 +42,6 @@ The validator performs no network or database initialization. WP01 provides pure
 source adapters and an explicit offline replay command; it starts no collector.
 Native PostgreSQL storage tests require an explicit isolated p24_userid_test_*
 database; missing configuration is an error, not a successful skip. See the WP02
-handoff. Detector, UI and production runtime implementations belong to later WPs.
+handoff. Detectors are implemented in WP03; UI and production runtime belong to later WPs.
 The existing Compact manifest is checked separately with
 `python -B -m compact_product version`.
