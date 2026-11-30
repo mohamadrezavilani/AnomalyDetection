@@ -1,6 +1,7 @@
 """Exact complete-period reducers, shared by 1h/1d/7d detectors."""
 from userid_product.storage.protocol import FIVE
 from collections import Counter
+from heapq import heappush,heappop
 from .target_evidence import empty_counts,add_operation,representative
 
 
@@ -15,25 +16,46 @@ def rolling_targets(end_ns,lookup,method,dimension,policy):
         if target["limited"] or target.get("events_limited",True) or target.get('operations_limited',True):return None
         events.extend(target["events"]);samples+=target["covered"];total+=target["total"]
         operations.extend(target['operations'])
-    events.sort(key=lambda e:(int(e[0]),e[2]));counts=Counter();left=0;best=0;winning=None;span=None
-    for right,event in enumerate(events):
-        counts[event[1]]+=1
-        while int(event[0])-int(events[left][0])>=FIVE:
-            token=events[left][1];counts[token]-=1
-            if not counts[token]:del counts[token]
-            left+=1
-        if int(event[0])<end_ns-FIVE:continue
-        token=min(counts,key=lambda k:(-counts[k],k))
-        value=counts[token] if method=="repeated_target" else len(counts)
-        if value>best:
-            best=value;winning=token if method=="repeated_target" else None
-            span=(left,right)
-    selected=events[span[0]:span[1]+1] if span else []
-    finish=int(selected[-1][0])+1 if selected else end_ns
-    begin=finish-FIVE
-    counts=empty_counts()
-    for event in operations:
-        if begin<=int(event[0])<finish:add_operation(counts,event)
+    events.sort(key=lambda e:(int(e[0]),e[2]));operations.sort(key=lambda e:int(e[0]))
+    # Compare the exact 300s interval ending at each observed target. Coverage
+    # participates in selection, so an incomplete larger/tied peak cannot hide
+    # a supported one. Each operation/target enters and leaves its counters once.
+    ends={end_ns}
+    ends.update(int(e[0])+1 for e in events)
+    values=Counter();heap=[];left=right=op_left=op_right=0
+    counts=empty_counts();best=0;winning=None;span=None;rank=None
+    begin=end_ns-FIVE;finish=end_ns;selected_counts=None
+    def change(token,delta):
+        values[token]+=delta
+        if not values[token]:del values[token]
+        elif method=='repeated_target':heappush(heap,(-values[token],token))
+    def remove_operation(event):
+        counts['requests']-=1;counts['target_inputs']-=int(event[1])
+        counts[event[2]]-=1;counts['reported_success']-=int(event[3])
+    for end in sorted(at for at in ends if end_ns-FIVE<at<=end_ns):
+        start=end-FIVE
+        while right<len(events) and int(events[right][0])<end:
+            change(events[right][1],1);right+=1
+        while left<right and int(events[left][0])<start:
+            change(events[left][1],-1);left+=1
+        while op_right<len(operations) and int(operations[op_right][0])<end:
+            add_operation(counts,operations[op_right]);op_right+=1
+        while op_left<op_right and int(operations[op_left][0])<start:
+            remove_operation(operations[op_left]);op_left+=1
+        if not values:continue
+        token=None
+        if method=='repeated_target':
+            while heap and -heap[0][0]!=values.get(heap[0][1],0):heappop(heap)
+            token=heap[0][1]
+        value=values[token] if token is not None else len(values)
+        covered=counts['target_inputs']>=policy.coverage*counts['requests']
+        candidate=(covered,value,counts['target_inputs']/max(1,counts['requests']),counts['target_inputs'],end)
+        if rank is None or candidate>rank:
+            rank=candidate;best=value;winning=token;span=(left,right)
+            begin=start;finish=end;selected_counts=dict(counts)
+    selected=events[span[0]:span[1]] if span else []
+    # With no known target, keep the final interval's actual unknown operations.
+    counts=selected_counts if selected_counts is not None else counts
     proof=[e for e in selected if winning is None or e[1]==winning]
     if winning is None:proof=representative(proof,lambda e:e[1])
     return dict(value=best,samples=samples,total=counts['requests'],eligible=counts['target_inputs'],subject_token=winning,

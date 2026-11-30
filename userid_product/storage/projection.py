@@ -84,6 +84,8 @@ def read(repository,work,policy,budget):
     stat={int(r['start_ns']) for r in statistical}
     manifests=stat|{int(r['start_ns']) for r in good[-288:]}
     previous=int(work.start_ns)-300_000_000_000
+    current=build(work,policy).entities
+    networks=sorted(eid for eid,row in current.items() if row['kind']=='NETWORK')
     actors=sorted({'ACTOR:'+b['identity']['actor_key'] for b in work.behaviors if b['identity']['actor_key']})
     by_start={int(r['start_ns']):r for r in work.references}
     for ref in work.references:
@@ -99,14 +101,13 @@ def read(repository,work,policy,budget):
     if short:
         for row in streamed(repository,'SELECT e.start_ns,e.entity_id,e.body_hash,'+entity_sql()+''' AS body
             FROM userid.analysis_entities e WHERE e.source_scope=%s AND e.start_ns=ANY(%s)
-            AND e.start_ns=ANY(%s) AND e.entity_id NOT LIKE 'ACTOR:%%'
-            ORDER BY e.start_ns,e.entity_id''',(previous,previous,work.source_scope,sorted(short),sorted(stat))):
+            AND e.start_ns=ANY(%s) AND (e.entity_id LIKE 'SERVICE:%%' OR e.entity_id=ANY(%s))
+            ORDER BY e.start_ns,e.entity_id''',(previous,previous,work.source_scope,sorted(short),sorted(stat),networks)):
             body=row['body'];ref=by_start[row['start_ns']]
             budget.add(body);ref['entities'][row['entity_id']]=body
             ref['entity_source_hashes'][row['entity_id']]=row['body_hash']
             ref['entity_projection_hashes'][row['entity_id']]=digest(body)
         queries+=1
-    current=build(work,policy).entities
     available=sorted(int(r['start_ns']) for r in good)
     rows=streamed(repository,'SELECT e.start_ns,e.entity_id,'+long_sql()+''' AS body
         FROM userid.analysis_entities e WHERE e.source_scope=%s AND e.start_ns=ANY(%s) AND e.entity_id=ANY(%s)

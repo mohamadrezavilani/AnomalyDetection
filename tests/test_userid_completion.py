@@ -17,6 +17,7 @@ from userid_product.storage.analysis import ReadBudget
 from userid_product.storage import StorageError
 from .userid_analysis_fixtures import behavior, work, reference, history
 from .userid_storage_fixtures import T,FIVE
+from .userid_rolling_coverage import RollingCoverageOracles
 
 
 class CompletionOracles(unittest.TestCase):
