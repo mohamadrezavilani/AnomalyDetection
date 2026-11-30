@@ -307,3 +307,37 @@ class CompletionOracles(unittest.TestCase):
             entry=next(x for x in registry if x['method']==method)
             self.assertTrue(entry['security_acceptance_required'])
             self.assertEqual(entry['production_accuracy'],'NOT_EVALUATED')
+
+
+class QualificationStartup(unittest.TestCase):
+    """Qualification may wait for old children, never bless a failed server."""
+    def launch(self,diagnostics):
+        from unittest.mock import Mock,patch
+        import tempfile
+        from tools.qualify_userid_storage import start_cluster
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        root=Path(temporary.name);data=root/'data';data.mkdir()
+        log=(root/'server.log').open('w',encoding='utf-8');self.addCleanup(log.close)
+        alive=Mock();alive.poll.return_value=None
+        attempts=[]
+        def start(*args,**kwargs):
+            message=diagnostics[min(len(attempts),len(diagnostics)-1)];attempts.append(message)
+            if message is None:return alive
+            log.write(message+'\n');log.flush();dead=Mock();dead.poll.return_value=1;return dead
+        connection=Mock();connection.execute.return_value.fetchone.return_value=(str(data),)
+        manager=Mock();manager.__enter__=Mock(return_value=connection);manager.__exit__=Mock(return_value=False)
+        with patch('tools.qualify_userid_storage.subprocess.Popen',side_effect=start),patch('psycopg.connect',return_value=manager),patch('tools.qualify_userid_storage.time.sleep'):
+            try:result=start_cluster(root,data,{'dbname':'p24_userid_test_fake'}, {},12345,log)
+            except RuntimeError as error:return str(error),len(attempts)
+        return result[1],len(attempts)
+
+    def test_only_confirmed_shared_memory_shutdown_race_is_retried(self):
+        error='FATAL:  pre-existing shared memory block (key 1, ID 2) is still in use'
+        self.assertEqual(self.launch([error,None]),(1,2))
+
+    def test_permanent_start_failure_is_not_reported_as_success(self):
+        self.assertEqual(self.launch(['FATAL: invalid checkpoint record']),("ISOLATED_POSTGRESQL_START_FAILED",1))
+
+    def test_shared_memory_wait_has_a_fixed_attempt_limit(self):
+        error='FATAL:  pre-existing shared memory block (key 1, ID 2) is still in use'
+        self.assertEqual(self.launch([error]),("ISOLATED_POSTGRESQL_START_FAILED",5))

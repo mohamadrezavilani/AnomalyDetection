@@ -90,6 +90,55 @@ def captures(config, paths):
     return result
 
 
+def start_cluster(pg_bin, data_dir, config, env, port, log):
+    """Wait only for the known post-SIGKILL shared-memory shutdown race."""
+    import psycopg
+    retries = 0
+    deadline = time.monotonic() + 30
+    for attempt in range(5):
+        if time.monotonic() >= deadline:
+            break
+        log.flush()
+        offset = os.lseek(log.fileno(), 0, os.SEEK_END)
+        process = subprocess.Popen(
+            [str(pg_bin / "postgres"), "-D", str(data_dir), "-c", "unix_socket_directories=",
+             "-c", "listen_addresses=127.0.0.1", "-c", f"port={port}"],
+            env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    with Path(log.name).open(encoding="utf-8", errors="replace") as diagnostic:
+                        diagnostic.seek(offset)
+                        detail = diagnostic.read(65536)
+                    if ("FATAL:  pre-existing shared memory block" in detail
+                            and "is still in use" in detail and attempt < 4):
+                        retries += 1
+                        time.sleep(.2 * (attempt + 1))
+                        break
+                    raise RuntimeError("ISOLATED_POSTGRESQL_START_FAILED")
+                try:
+                    with psycopg.connect(**dict(config, dbname="postgres"), connect_timeout=1) as connection:
+                        directory = connection.execute("SHOW data_directory").fetchone()[0]
+                    if Path(directory).resolve() != data_dir.resolve():
+                        raise RuntimeError("ISOLATED_POSTGRESQL_DIRECTORY_MISMATCH")
+                    if process.poll() is None:
+                        return process, retries
+                except psycopg.OperationalError:
+                    time.sleep(.1)
+            else:
+                raise RuntimeError("ISOLATED_POSTGRESQL_START_TIMEOUT")
+        except Exception:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=10)
+            raise
+    raise RuntimeError("ISOLATED_POSTGRESQL_START_TIMEOUT")
+
+
 def main(argv=None):
     import psycopg
     from psycopg.conninfo import make_conninfo
@@ -103,6 +152,7 @@ def main(argv=None):
     parser.add_argument("--browser",action="store_true",help="Also exercise WP04 with actual Chromium")
     parser.add_argument("--runtime",action="store_true",help="Also exercise WP05 processes and actual backup/restore")
     parser.add_argument("--capacity",action="store_true",help="Also exercise a separate synthetic 8064-window reference database")
+    parser.add_argument("--recovery-rounds",type=int,default=1,choices=range(1,21),help="Repeat SIGKILL/restart with an unchanged-data check after every round")
     args = parser.parse_args(argv)
     if os.name!="posix":
         parser.error("local cluster harness requires Linux; use explicit test DSN on other platforms")
@@ -116,21 +166,12 @@ def main(argv=None):
     config = dict(host="127.0.0.1",port=port,user="p24_userid_test_owner",dbname="p24_userid_test_wp02")
     server = None
     log = (cluster/"server.log").open("w")
+    transient_startup_retries=0
     def start():
-        process = subprocess.Popen([str(args.pg_bin/"postgres"),"-D",str(cluster/"data"),
-            "-c","unix_socket_directories=","-c","listen_addresses=127.0.0.1","-c",f"port={port}"],
-            env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
-        deadline = time.monotonic()+30
-        while time.monotonic()<deadline:
-            try:
-                with psycopg.connect(**dict(config,dbname="postgres"),connect_timeout=1) as connection:
-                    connection.execute("SELECT 1")
-                return process
-            except psycopg.OperationalError:
-                if process.poll() is not None:
-                    raise RuntimeError("ISOLATED_POSTGRESQL_START_FAILED") from None
-                time.sleep(.1)
-        raise RuntimeError("ISOLATED_POSTGRESQL_START_TIMEOUT")
+        nonlocal transient_startup_retries
+        process,retries=start_cluster(args.pg_bin,cluster/'data',config,env,port,log)
+        transient_startup_retries+=retries
+        return process
     completed=False
     try:
         subprocess.run([str(args.pg_bin/"initdb"),"-D",str(cluster/"data"),"-L",str(args.pg_share),
@@ -159,13 +200,16 @@ def main(argv=None):
             from tools.qualify_userid_capacity import qualify
             report['reference_capacity']=qualify(config)
         before = fingerprint(config)
-        os.killpg(server.pid,signal.SIGKILL)
-        server.wait(timeout=10)
-        server = start()
-        after = fingerprint(config)
-        report.update(crash_restart_fingerprint_match=before==after,durable_data_fingerprint=after)
-        if before!=after:
-            raise RuntimeError("CRASH_RECOVERY_DATA_MISMATCH")
+        rounds=[]
+        for index in range(args.recovery_rounds):
+            os.killpg(server.pid,signal.SIGKILL)
+            server.wait(timeout=10)
+            server = start()
+            after = fingerprint(config)
+            if before!=after:raise RuntimeError("CRASH_RECOVERY_DATA_MISMATCH")
+            rounds.append(dict(round=index+1,fingerprint_equal=True))
+        report.update(crash_restart_fingerprint_match=True,durable_data_fingerprint=after,
+            recovery_rounds=rounds,transient_startup_retries=transient_startup_retries)
         args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
         completed=True
         print(json.dumps(dict(status=report["status"],crash_restart_fingerprint_match=True,report=str(args.report))),flush=True)
