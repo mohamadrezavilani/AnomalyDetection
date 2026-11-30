@@ -11,6 +11,7 @@ from compact_behavior.extract import digest
 from compact_behavior.inquiry import ROUTES
 from userid_product.storage.protocol import FIVE
 from userid_product.numeric import valid_catalog
+from userid_product.eligibility import actor as causal_actor
 from .policy import SUMMARY_VERSION
 from .statistics import vector, timing
 
@@ -66,13 +67,13 @@ def _distinct(row,name,value,limit):
 
 def add_targets(row,body,svc,end,policy,*,attempt=False):
     subjects=body["features"]["input"]["data"].get("inquiry_subjects_v1",{})
-    trusted_actor=body["identity"]["actor_key"] if body["identity"]["status"]=="VALID" else None
+    trusted_actor=causal_actor(body)
     for axis,_ in ROUTES.get(svc,()):
         token=subjects.get(axis)
         eligible=component(body,"input","targets",end) and isinstance(token,str) and len(token)==64
         if attempt and not eligible:continue
         name=svc+"::"+axis
-        target=row["targets"].setdefault(name,dict(total=0,covered=0,identified_covered=0,attempt_requests=0,counts={},witnesses=[],limited=False))
+        target=row["targets"].setdefault(name,dict(total=0,covered=0,identified_covered=0,attempt_requests=0,counts={},witnesses=[],limited=False,events=[],events_limited=False))
         target["total"]+=1
         if not eligible:continue
         target["covered"]+=1
@@ -81,6 +82,9 @@ def add_targets(row,body,svc,end,policy,*,attempt=False):
         if len(target["counts"])>=policy.distinct_values and token not in target["counts"]:
             target["limited"]=True;continue
         target["counts"][token]=target["counts"].get(token,0)+1
+        if len(target["events"])<policy.actor_events:
+            target["events"].append([body["occurred_at_ns"],token,body["behavior_key"],body["revision"]])
+        else:target["events_limited"]=True
         if len(target["witnesses"])<64:target["witnesses"].append(dict(behavior_key=body["behavior_key"],behavior_revision=body["revision"]))
         if row["kind"]=="SERVICE" and trusted_actor:
             share=row["shared_targets"].setdefault(name,{})
@@ -113,8 +117,7 @@ def build(work,policy):
         ident=body["identity"];features=body["features"];obs=body["observations"]
         at=int(body["occurred_at_ns"]) if body["occurred_at_ns"] is not None else None
         if at is None or not start<=at<end or body["state"]!="COMPLETE":continue
-        trusted_actor=(ident["actor_key"] if ident["status"]=="VALID" and ident["identity_as_of_ns"] is not None
-                       and int(ident["identity_as_of_ns"])<=at else None)
+        trusted_actor=causal_actor(body)
         attempt=obs["attempt"];network=ip(body,end)
         if attempt:
             kind=attempt["kind"]
@@ -199,6 +202,7 @@ def build(work,policy):
             transition=digest([a,b]);row["sequence"][transition]=row["sequence"].get(transition,0)+1
         for name in ("ips","actors","limited"):row[name].sort()
         for values in row["attempt_times"].values():values.sort(key=int)
+        for target in row["targets"].values():target["events"].sort(key=lambda event:(int(event[0]),event[2]))
     actors=[r for r in rows.values() if r["kind"]=="ACTOR" and r["count"]]
     # Hash ordering is independent of the arrival order and request time ties.
     reservoir=sorted(actors,key=lambda r:digest([work.start_ns,r["key"]]))[:policy.model_reservoir]

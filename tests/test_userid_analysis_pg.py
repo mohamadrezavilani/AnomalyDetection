@@ -55,6 +55,108 @@ class NativeAnalysis(unittest.TestCase):
             self.publish(self.rows(start=T+w*FIVE,first=1+w*100),start=T+w*FIVE)
             self.assertEqual(run_one(self.repo,self.scope)["status"],"ANALYSIS_COMMITTED")
 
+    def test_review_summary_from_empty_input_cannot_ack_nonempty_snapshot(self):
+        self.publish(self.rows(1))
+        original=self.snapshot(T)
+        wrong=evaluate(replace(original,behaviors=(),behavior_manifest=()))
+        with self.assertRaisesRegex(StorageError,"ANALYSIS_INPUT_RECEIPT_MISMATCH"):
+            self.repo.commit_analysis(original,wrong.summary,wrong.findings,entities=wrong.entities)
+        self.assertEqual(self.repo.select_work(self.scope)['start_ns'],str(T))
+        self.assertEqual(self.db.conn.execute("SELECT count(*) AS n FROM userid.analysis_windows WHERE source_scope=%s",(self.scope,)).fetchone()['n'],0)
+        self.assertEqual(run_one(self.repo,self.scope)['status'],'ANALYSIS_COMMITTED')
+
+    def test_review_verified_refused_targets_commit_and_queue_advances(self):
+        self.warm();at=T+12*FIVE;rows=[]
+        for n in range(12):
+            rid=2000+n
+            rows += [hit(rid=rid,doc=f'{rid}-root',start=at,path='Services.v1/InvoiceRegister',message='POST https://example.test/api HTTP/1.1 (G00010 | UserAccessObjectsDoesNotContainAccessObject)'),
+                hit(rid=rid,doc=f'{rid}-action',start=at,path='DBPath.pishkhan24.application.ud_prc_userSessionHasAccess',message='(SQL Parameters: @action=v1/WaterBills)'),
+                hit(rid=rid,doc=f'{rid}-input',start=at,path='Services.v1/InvoiceRegister',message='Input:'+json.dumps(dict(Parameters=dict(Identifier=str(n)))))]
+        self.publish(rows,start=at)
+        receipt=run_one(self.repo,self.scope)
+        self.assertEqual(receipt['status'],'ANALYSIS_COMMITTED')
+        finding=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND window_ns=%s AND body->>'method'='target_diversity' AND body->'details'->>'horizon_windows'='1'",(self.scope,at)).fetchone()['body']
+        self.assertEqual(finding['observed'],12)
+        summary=self.db.conn.execute("SELECT summary FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s",(self.scope,at)).fetchone()['summary']
+        self.assertEqual(summary['counts'].get('SERVICE_REQUESTS',0),0)
+        self.publish(self.rows(1,start=at+FIVE,first=9000),start=at+FIVE)
+        self.assertEqual(run_one(self.repo,self.scope)['window_start_ns'],str(at+FIVE))
+
+    def test_review_identical_reanalysis_does_not_queue_all_consumers(self):
+        self.warm()
+        before=self.db.conn.execute("SELECT start_ns,summary_revision FROM userid.analysis_windows WHERE source_scope=%s ORDER BY start_ns",(self.scope,)).fetchall()
+        self.repo.request_reanalysis(self.scope,str(T))
+        pending=self.db.conn.execute("SELECT start_ns FROM userid.windows WHERE source_scope=%s AND dirty_version>acked_version ORDER BY start_ns",(self.scope,)).fetchall()
+        self.assertEqual(pending,[dict(start_ns=T)])
+        self.assertEqual(run_one(self.repo,self.scope)['window_start_ns'],str(T))
+        self.assertEqual(run_one(self.repo,self.scope)['status'],'IDLE')
+        after=self.db.conn.execute("SELECT start_ns,summary_revision FROM userid.analysis_windows WHERE source_scope=%s ORDER BY start_ns",(self.scope,)).fetchall()
+        self.assertEqual(before,after)
+
+    def test_review_selective_reference_reader_matches_complete_reader(self):
+        self.warm();at=T+12*FIVE;self.publish(self.rows(30,start=at,unique=True,first=2000),start=at)
+        complete=self.snapshot(at)
+        projected=self.repo.snapshot(self.scope,str(at),model_version=self.policy.model_version,
+            summary_version=SUMMARY_VERSION,reference_windows=self.policy.reference_windows,include_entities=True,analysis_policy=self.policy)
+        full_decisions=[];small_decisions=[]
+        full=evaluate(complete,observe=full_decisions.append);small=evaluate(projected,observe=small_decisions.append)
+        # Bounded historical witness samples may differ; every measurement,
+        # threshold, status and effective-reference count must be identical.
+        semantic=lambda summary:{k:v for k,v in summary.items() if k not in ('analysis_receipt','decision_digest')}
+        self.assertEqual(semantic(full.summary),semantic(small.summary))
+        measured=lambda decisions:[{k:v for k,v in d.items() if k not in ('analyzed_at_ns','witnesses')} for d in decisions]
+        self.assertEqual(measured(full_decisions),measured(small_decisions))
+        clean=lambda findings:[{k:v for k,v in finding.items() if k!='analyzed_at_ns'} for finding in findings]
+        self.assertEqual(clean(full.findings),clean(small.findings))
+        altered=deepcopy(projected.long_metrics)
+        first=next(iter(next(iter(altered.values())).values()));first['observed']=999
+        wrong=evaluate(replace(projected,long_metrics=altered))
+        with self.assertRaisesRegex(StorageError,'ANALYSIS_INPUT_RECEIPT_MISMATCH'):
+            self.repo.commit_analysis(projected,wrong.summary,wrong.findings,entities=wrong.entities)
+        from userid_product.storage.projection import seal
+        forged=replace(projected,long_metrics=altered)
+        forged=replace(forged,projection_digest=seal(forged))
+        wrong=evaluate(forged)
+        with self.assertRaisesRegex(StorageError,'REFERENCE_ENTITY_SNAPSHOT_MUTATED'):
+            self.repo.commit_analysis(forged,wrong.summary,wrong.findings,entities=wrong.entities)
+        self.assertEqual(self.repo.commit_analysis(projected,small.summary,small.findings,entities=small.entities)['status'],'ANALYSIS_COMMITTED')
+
+    def test_review_reference_reader_handles_8064_windows_and_advances(self):
+        from tools.qualify_userid_capacity import qualify
+        report=qualify(self.config)
+        self.assertEqual(report['reference_windows'],8064)
+        self.assertTrue(report['queue_advanced'] and report['queue_idle'])
+        print(json.dumps(dict(stage='REFERENCE_CAPACITY',**report)))
+
+    def test_review_repeated_target_pins_the_actual_bill_value_and_requests(self):
+        from contracts.userid.validate import key
+        from userid_product.web.witnesses import subjects
+        self.warm();at=T+12*FIVE
+        identifiers=sorted(range(2000,2104),key=lambda n:key('userid-behavior-1',self.scope,f'{n:032x}'))
+        expected=set(identifiers[64:]);rows=[]
+        for n,rid in enumerate(identifiers):
+            value='winning-water-id' if rid in expected else f'one-off-{n}'
+            rows += [hit(rid=rid,doc=f'{rid}-root',start=at),hit(rid=rid,doc=f'{rid}-input',start=at,message='Input:'+json.dumps(dict(Parameters=dict(Identifier=value))))]
+        self.publish(rows,start=at);run_one(self.repo,self.scope)
+        finding=self.db.conn.execute("SELECT body FROM userid.findings WHERE source_scope=%s AND window_ns=%s AND body->>'method'='repeated_target' AND body->'details'->>'horizon_windows'='1'",(self.scope,at)).fetchone()['body']
+        self.assertEqual(finding['observed'],40);self.assertGreaterEqual(len(finding['witnesses']),3)
+        for witness in finding['witnesses']:
+            body=self.db.conn.execute('SELECT body FROM userid.behaviors WHERE source_scope=%s AND behavior_key=%s',(self.scope,witness['behavior_key'])).fetchone()['body']
+            self.assertIn(int(body['request_id'],16),expected)
+            self.assertEqual(subjects(finding,body),['winning-water-id'])
+
+    def test_review_dropping_findings_or_editing_summary_cannot_ack(self):
+        self.warm();at=T+12*FIVE;self.publish(self.rows(30,start=at,unique=True,first=2000),start=at)
+        work=self.snapshot(at);result=evaluate(work)
+        self.assertTrue(result.findings)
+        with self.assertRaisesRegex(StorageError,'ANALYSIS_INPUT_RECEIPT_MISMATCH'):
+            self.repo.commit_analysis(work,result.summary,[],entities=result.entities)
+        altered=deepcopy(result.summary);altered['counts']['COMPLETE']=0
+        with self.assertRaisesRegex(StorageError,'ANALYSIS_INPUT_RECEIPT_MISMATCH'):
+            self.repo.commit_analysis(work,altered,result.findings,entities=result.entities)
+        self.assertIsNotNone(self.repo.select_work(self.scope))
+        self.assertEqual(run_one(self.repo,self.scope)['status'],'ANALYSIS_COMMITTED')
+
     def test_real_producer_to_summary_health_and_ack_without_false_warmup_alert(self):
         self.publish(self.rows())
         result=run_one(self.repo,self.scope)

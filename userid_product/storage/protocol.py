@@ -69,6 +69,8 @@ class AnalysisSnapshot:
     behavior_manifest: tuple = ()
     read_stats: tuple = ()
     quarantined_records: int = 0
+    long_metrics: dict | None = None
+    projection_digest: str | None = None
 
     @property
     def fence(self):

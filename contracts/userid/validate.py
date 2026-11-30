@@ -234,6 +234,14 @@ def _analysis(record):
                     and record["method"] in ("service_rate","actor_population","service_population")
                     and (coverage["source_scope"],coverage["window_start_ns"],coverage["window_end_ns"])==
                         (record["source_scope"],record["window_start_ns"],record["window_end_ns"]),"coverage_evidence_mismatch")
+    details=record["details"]
+    require(("signal_start_ns" in details)==("signal_end_ns" in details),"signal_interval_pair_required")
+    if "signal_start_ns" in details:
+        first,last=int(details["signal_start_ns"]),int(details["signal_end_ns"])
+        require(record["method"] in ("target_diversity","repeated_target") and details["horizon_windows"]==2
+            and end-2*300_000_000_000<=first<last<=end and last-first<=300_000_000_000,"invalid_rolling_signal_interval")
+    if "subject_token" in details:
+        require(record["method"] in ("repeated_target","shared_targets"),"subject_token_method_mismatch")
     require(record["finding_key"] == finding_key(record), "finding_key_mismatch")
 
 

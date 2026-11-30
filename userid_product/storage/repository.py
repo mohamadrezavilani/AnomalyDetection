@@ -396,9 +396,9 @@ class Repository:
             WHERE source_scope=%s AND dirty_version>acked_version ORDER BY start_ns LIMIT 1""",(source_scope,)).fetchone()
         return dict(row,start_ns=str(row["start_ns"])) if row else None
 
-    def snapshot(self, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False):
+    def snapshot(self, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False,analysis_policy=None):
         from .analysis import snapshot
-        return snapshot(self,source_scope,start_ns,model_version=model_version,summary_version=summary_version,reference_windows=reference_windows,include_entities=include_entities)
+        return snapshot(self,source_scope,start_ns,model_version=model_version,summary_version=summary_version,reference_windows=reference_windows,include_entities=include_entities,analysis_policy=analysis_policy)
 
     def request_reanalysis(self, source_scope, start_ns):
         start = aligned(start_ns)
@@ -407,7 +407,8 @@ class Repository:
             row = self.conn.execute("UPDATE userid.windows SET dirty_since_ns=CASE WHEN dirty_version=acked_version THEN %s ELSE dirty_since_ns END,dirty_version=dirty_version+1 WHERE source_scope=%s AND start_ns=%s RETURNING dirty_version",(time.time_ns(),source_scope,start)).fetchone()
             if row is None:
                 raise StorageError("PUBLISHED_WINDOW_REQUIRED")
-            self._invalidate(source_scope,{start},reference_only=True)
+            # Consumers are invalidated by commit_analysis only if this
+            # recomputation changes the effective reference summary.
         return row["dirty_version"]
 
     def commit_analysis(self, snapshot, summary, findings, *, entities=None, fault=None):

@@ -1,8 +1,10 @@
 # Current owner assignment 2026-11-30
 
-WP00 through WP05 and R01–R17 were integrated in PRs 91–99. The reviewed code base is
-30ce4235ca7cd72bb0ec25a6abbfbb55010b6231. The owner authorizes completing any
-remaining corrections and preparing the final consolidated evaluator handoff.
+WP00 through WP05 and the first R01–R17 repairs were integrated in PRs 91–100.
+The independent review returned 63159178ea77ca9ad78fbeed72931ffe56afa4ea with
+four reproduced defects, rolling-time and reanalysis-boundary failures, and a
+long-reference capacity concern. The owner authorizes fixing these defects,
+qualifying the selective reader in isolation and preparing the evaluator handoff.
 Read the current roadmap, MASTER_PLAN_FA and CR-008 in COORDINATION_FA. Report
 synthetic regression completion separately from independent production accuracy,
 capacity, private replay, real server recovery and cutover, which remain NOT_RUN.

@@ -2,9 +2,9 @@
 
 دستور جاری مالک در ۲۸ نوامبر ۲۰۲۶: نسخهٔ فعلی با آنومالی‌ها و دیتابیس موجود برای ارائه حفظ شود؛ در مرحلهٔ اجرایی فقط وب آن روی همان پورت بماند و Writerهایش متوقف شوند. نسخهٔ جدید روی ۵۰۲۲، با دیتابیس مستقل و هویت UserID ساخته شود. حذف دیتابیس قدیمی پس از پایان پذیرش و نیاز ارائه است.
 
-**WP00 تا WP05 و تمام اصلاحات R01 تا R17 در main تحویل شده‌اند و برای ارزیابی مستقل آماده‌اند.** مبنای ثابت کد، commit `30ce4235ca7cd72bb0ec25a6abbfbb55010b6231`، ادغام PR 99 است؛ هر چهار workflow پس از ادغام موفق‌اند. بازبینی نهایی راهنماها در ۳۰ نوامبر ۲۰۲۶، رفتار runtime را تغییر نمی‌دهد. استقرار، دقت برچسب‌خورده و ظرفیت واقعی WP06 هنوز انجام نشده‌اند.
+**ارزیابی مستقل، نسخهٔ 6315917 را برای اصلاح برگرداند.** بستهٔ اصلاحی CR-009، چهار ایراد ثبت ورودی/تلاش ردشده/هویت دیررس/شاهد تکرار و دو مرز زمان واقعی و انتشار بازتحلیل را پوشش می‌دهد. مسیر انتخابی مرجع و تجمیع جریانی دوره‌های بلند نیز به آزمون ۸٬۰۶۴ پنجره متصل است. توسعهٔ WP00 تا WP05 قبلاً ادغام شده بود؛ پذیرش آن از سبز بودن CI نتیجه نمی‌شود. دقت برچسب‌خورده، ظرفیت همهٔ کاربران و پایلوت واقعی WP06 هنوز انجام نشده‌اند.
 
-مرجع جاری نسخهٔ ۱٫۱۲: [MASTER_PLAN_FA](docs/userid/MASTER_PLAN_FA.md). [معماری](docs/userid/ARCHITECTURE_FA.md)، [قرارداد داده](docs/userid/DATA_CONTRACT_FA.md)، [هماهنگی](docs/userid/COORDINATION_FA.md)، [تحویل WP01](docs/userid/EXTRACTION_FA.md) و [تحویل WP02](docs/userid/STORAGE_FA.md) و [تحویل WP03](docs/userid/DETECTORS_FA.md) و [تحویل WP04](docs/userid/WEB_FA.md) و [عملیات WP05](docs/userid/OPERATIONS_FA.md) مرجع مشترک‌اند.
+مرجع جاری نسخهٔ ۱٫۱۳: [MASTER_PLAN_FA](docs/userid/MASTER_PLAN_FA.md). [معماری](docs/userid/ARCHITECTURE_FA.md)، [قرارداد داده](docs/userid/DATA_CONTRACT_FA.md)، [هماهنگی](docs/userid/COORDINATION_FA.md)، [تحویل WP01](docs/userid/EXTRACTION_FA.md) و [تحویل WP02](docs/userid/STORAGE_FA.md) و [تحویل WP03](docs/userid/DETECTORS_FA.md) و [تحویل WP04](docs/userid/WEB_FA.md) و [عملیات WP05](docs/userid/OPERATIONS_FA.md) مرجع مشترک‌اند.
 
 مبنای WP03 تحویل WP02 در c92744657be200c79424704750e264f98816029f است. CR-004 قرارداد p24-userid-3 و observations زمان/trace/provider، روش‌های مستقل، مرجع علّی و ذخیرهٔ entity summary و ACK اتمیک را تکمیل می‌کند. نگاشت همهٔ ۳۰ معیار در docs/userid/CRITERIA_STATUS.csv است. پذیرش دقت، دورهٔ پرتراکم روز/هفته، ظرفیت و پایلوت تولید در WP06 انجام می‌شود؛ استقرار و توقف Writer قدیمی در WP05 است.
 

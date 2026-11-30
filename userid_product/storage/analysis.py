@@ -27,6 +27,10 @@ def reference_fingerprint(work):
         [(r["start_ns"],r["status"],r["source_window_revision"],r["summary_revision"],r["summary_hash"]) for r in work.references]])
 
 
+def summary_digest(summary_version,model_version,summary):
+    return digest([summary_version,model_version,{k:v for k,v in summary.items() if k!='analysis_receipt'}])
+
+
 class ReadBudget:
     """Check each row before retaining it; named cursors retain only a bounded page."""
     def __init__(self, byte_limit, row_limit, code):
@@ -61,7 +65,7 @@ def _reference_entities(repository,source_scope,projected,actor_keys,budget):
         available[row["start_ns"]]["entities"][row["entity_id"]]=row["body"]
 
 
-def snapshot(repository, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False):
+def snapshot(repository, source_scope, start_ns, *, model_version, summary_version, reference_windows=12, include_entities=False,analysis_policy=None):
     scope(source_scope)
     start = aligned(start_ns)
     version(model_version)
@@ -83,8 +87,10 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             input_budget.add(row["body"]);inputs.append(row["body"])
         behaviors=tuple(inputs)
         reference_start = max(source["start_ns"],start-reference_windows*FIVE)
+        from .projection import object_sql,META
+        summary_column=object_sql('a.summary',META)+' AS summary' if analysis_policy is not None else 'a.summary'
         references = streamed(repository,"""SELECT w.start_ns,w.revision AS source_window_revision,w.dirty_version,w.acked_version,
-            a.summary_revision,a.summary_hash,a.summary,a.summary_version,a.model_version,a.source_window_revision AS analyzed_source_revision
+            a.summary_revision,a.summary_hash,"""+summary_column+""",a.summary_version,a.model_version,a.source_window_revision AS analyzed_source_revision
             FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
             WHERE w.source_scope=%s AND w.start_ns>=%s AND w.start_ns<%s ORDER BY w.start_ns""",
             (source_scope,reference_start,start))
@@ -100,8 +106,8 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             projected.append(dict(start_ns=str(row["start_ns"]),end_ns=str(row["start_ns"]+FIVE),
                 status=status,summary_revision=row["summary_revision"],source_window_revision=row["source_window_revision"],
                 summary_hash=row["summary_hash"],summary_version=row["summary_version"],model_version=row["model_version"],summary=summary))
-        if include_entities:_reference_entities(repository,source_scope,projected,actor_keys,reference_budget)
-        return AnalysisSnapshot(source_scope=source_scope,start_ns=str(start),end_ns=str(start+FIVE),
+        if include_entities and analysis_policy is None:_reference_entities(repository,source_scope,projected,actor_keys,reference_budget)
+        work=AnalysisSnapshot(source_scope=source_scope,start_ns=str(start),end_ns=str(start+FIVE),
             source_epoch=source["source_epoch"],reference_epoch=source["reference_epoch"],source_window_revision=window["revision"],
             dirty_version=window["dirty_version"],model_version=model_version,summary_version=summary_version,
             capture_revision=window["capture_revision"],reference_start_ns=str(reference_start),
@@ -110,6 +116,10 @@ def snapshot(repository, source_scope, start_ns, *, model_version, summary_versi
             behavior_manifest=behavior_manifest(behaviors),
             read_stats=(input_budget.rows,input_budget.bytes,reference_budget.rows,reference_budget.bytes,4+int(include_entities and any(r["status"]=="AVAILABLE" for r in projected))),
             quarantined_records=sum(window["quarantine"].values()))
+        if analysis_policy is not None:
+            from .projection import read
+            return read(repository,work,analysis_policy,reference_budget)
+        return work
 
 
 def _findings(repository, work, findings):
@@ -187,7 +197,9 @@ def _findings(repository, work, findings):
                     if row["attempt_kind"]!=expected_attempt:
                         raise StorageError("WITNESS_ATTEMPT_KIND_MISMATCH")
                 elif row["actor_eligible"]!="true":
-                    raise StorageError("WITNESS_ACTOR_NOT_ELIGIBLE")
+                    from userid_product.eligibility import TARGET_METHODS,requested_target
+                    if finding["method"] not in TARGET_METHODS or not requested_target(row["body"]):
+                        raise StorageError("WITNESS_ACTOR_NOT_ELIGIBLE")
 
 
 def commit(repository, work, summary, findings, *, entities=None, fault=None):
@@ -212,8 +224,11 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
     elif "entities_digest" in summary:
         raise StorageError("SUMMARY_ENTITIES_REQUIRED")
     # Hash supplied immutable reference content before taking the source lock.
-    supplied_summary_hashes={r["start_ns"]:digest([work.summary_version,work.model_version,r["summary"]]) for r in work.references if r["status"]=="AVAILABLE"}
-    supplied_entity_hashes={(int(r["start_ns"]),eid):digest(body) for r in work.references if r["status"]=="AVAILABLE"
+    if work.projection_digest is not None:
+        from .projection import issued_here
+        if not issued_here(work):raise StorageError("REFERENCE_ENTITY_SNAPSHOT_MUTATED")
+    supplied_summary_hashes={r["start_ns"]:summary_digest(work.summary_version,work.model_version,r["summary"]) for r in work.references if r["status"]=="AVAILABLE" and not r.get('projected')}
+    supplied_entity_hashes={(int(r["start_ns"]),eid):r['entity_source_hashes'][eid] if r.get('projected') else digest(body) for r in work.references if r["status"]=="AVAILABLE"
         for eid,body in r.get("entities",{}).items()} if work.include_entities else {}
     conn = repository.conn
     now = time.time_ns()
@@ -243,6 +258,11 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
         if work.quarantined_records!=sum(window["quarantine"].values()):raise StorageError("ANALYSIS_SOURCE_COVERAGE_MUTATED")
         if canonical(work.source_window)!=canonical(window["certificate"]):
             raise StorageError("ANALYSIS_SOURCE_CERTIFICATE_MUTATED")
+        from userid_product.analysis.policy import SUMMARY_VERSION
+        if work.summary_version==SUMMARY_VERSION:
+            from userid_product.analysis.receipt import certificate
+            if summary.get("analysis_receipt")!=certificate(work,summary,entities,findings):
+                raise StorageError("ANALYSIS_INPUT_RECEIPT_MISMATCH")
         references = conn.execute("""SELECT w.start_ns,w.revision,w.dirty_version,w.acked_version,
             a.summary_revision,a.summary_hash,a.summary_version,a.model_version,a.source_window_revision
             FROM userid.windows w LEFT JOIN userid.analysis_windows a USING(source_scope,start_ns)
@@ -257,23 +277,30 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
             if (str(actual["start_ns"]),actual["revision"],actual["summary_revision"],actual["summary_hash"],status)!=(
                     supplied["start_ns"],supplied["source_window_revision"],supplied["summary_revision"],supplied["summary_hash"],supplied["status"]):
                 raise StaleFence("REFERENCE_SNAPSHOT_MUTATED")
-            if status=="AVAILABLE" and supplied_summary_hashes[supplied["start_ns"]]!=actual["summary_hash"]:
+            if status=="AVAILABLE" and not supplied.get('projected') and supplied_summary_hashes[supplied["start_ns"]]!=actual["summary_hash"]:
                 raise StaleFence("REFERENCE_SNAPSHOT_MUTATED")
         if work.include_entities:
             actor_keys=sorted({b["identity"]["actor_key"] for b in work.behaviors if b["identity"]["actor_key"] is not None})
-            starts=[int(r["start_ns"]) for r in work.references if r["status"]=="AVAILABLE"]
+            starts=[int(r["start_ns"]) for r in work.references if r["status"]=="AVAILABLE" and (not r.get('projected') or r.get('entities'))]
             hashes={}
-            for row in streamed(repository,"""SELECT start_ns,entity_id,body_hash
+            if work.projection_digest is not None:
+                pairs=sorted(supplied_entity_hashes)
+                hash_sql="""SELECT start_ns,entity_id,body_hash FROM userid.analysis_entities WHERE source_scope=%s
+                    AND (start_ns,entity_id) IN (SELECT * FROM unnest(%s::bigint[],%s::text[])) ORDER BY start_ns,entity_id"""
+                hash_params=(work.source_scope,[p[0] for p in pairs],[p[1] for p in pairs])
+            else:
+                hash_sql="""SELECT start_ns,entity_id,body_hash
                 FROM userid.analysis_entities WHERE source_scope=%s AND start_ns=ANY(%s)
-                AND (entity_id NOT LIKE 'ACTOR:%%' OR entity_id=ANY(%s)) ORDER BY start_ns,entity_id LIMIT %s""",
-                (work.source_scope,starts,["ACTOR:"+k for k in actor_keys],repository.limits.entity_rows+1)):
+                AND (entity_id NOT LIKE 'ACTOR:%%' OR entity_id=ANY(%s)) ORDER BY start_ns,entity_id LIMIT %s"""
+                hash_params=(work.source_scope,starts,["ACTOR:"+k for k in actor_keys],repository.limits.entity_rows+1)
+            for row in streamed(repository,hash_sql,hash_params):
                 if len(hashes)>=repository.limits.entity_rows:raise StorageError("REFERENCE_ENTITY_ROWS_BUDGET")
                 hashes[(row["start_ns"],row["entity_id"])]=row["body_hash"]
             if hashes!=supplied_entity_hashes:raise StorageError("REFERENCE_ENTITY_SNAPSHOT_MUTATED")
         _findings(repository,work,findings)
         previous = conn.execute("SELECT * FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s", (work.source_scope,int(work.start_ns))).fetchone()
         revision = previous["revision"]+1 if previous else 1
-        summary_hash = digest([work.summary_version,work.model_version,summary])
+        summary_hash = summary_digest(work.summary_version,work.model_version,summary)
         summary_changed = previous is None or summary_hash != previous["summary_hash"]
         summary_revision = previous["summary_revision"]+int(summary_changed) if previous else 1
         values = (work.source_scope,int(work.start_ns),revision,summary_revision,summary_hash,Json(summary),work.summary_version,
