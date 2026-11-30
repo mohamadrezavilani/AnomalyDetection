@@ -72,18 +72,18 @@ snapshot = repository.snapshot(
 # repository.commit_analysis(snapshot, summary, findings)
 ```
 
-مدل نمونه در قطعهٔ بالا پیاده‌سازی نشده است. select_work نخستین پنجرهٔ dirty را می‌دهد. snapshot با REPEATABLE READ READ ONLY، Behaviorهای همان پنجره و summaryهای قبل از شروع آن را برمی‌گرداند. وضعیت مرجع AVAILABLE/MISSING/DIRTY/INCOMPATIBLE صریح است؛ مرجع ناموجود به NORMAL تبدیل نمی‌شود. حداکثر lookback این رابط ۲۰۱۶ پنجره و حجم snapshot/مراجع محدود است؛ تاریخچهٔ بیشتر قرارداد و مسیر محدود جدا در WP03 می‌خواهد.
+مدل نمونه در قطعهٔ بالا صرفاً محل اتصال WP03 را نشان می‌دهد. در رابط جاری، select_work قدیمی‌ترین پنجرهٔ dirty یا ناسازگار با model/summary درخواست‌شده را برای بازتحلیل در DB ثبت و انتخاب می‌کند. snapshot با REPEATABLE READ READ ONLY، Behaviorهای همان پنجره و summaryهای قبل از شروع آن را برمی‌گرداند. وضعیت مرجع AVAILABLE/MISSING/DIRTY/INCOMPATIBLE صریح است؛ مرجع ناموجود به NORMAL تبدیل نمی‌شود. سقف lookback جاری ۴۰٬۳۲۰ پنجره و پیش‌فرض سیاست ۸۰۶۴ پنجره است؛ بودجهٔ snapshot/مراجع و آمادگی هر روش جدا اعمال می‌شوند.
 
 | fence | کاربرد |
 |---|---|
 | publication_epoch | مقایسهٔ انتشار/maintenance ورودی با آخرین Writer همان منبع |
-| source_epoch | تغییر پذیرفته‌شدهٔ ورودی یا expiry مؤثر بر رفتار؛ محافظ محاسبهٔ درحال اجرا |
-| reference_epoch | تغییر summary نسخه‌دار؛ محافظ baseline درحال محاسبه |
+| source_epoch | نسخهٔ سراسری منشأ snapshot؛ افزایش ناشی از پنجرهٔ نامرتبط به‌تنهایی تحلیل جاری را رد نمی‌کند |
+| reference_epoch | نسخهٔ سراسری ثبت summaryها؛ اعتبار مرجع با بردار مؤثر سنجیده می‌شود، نه برابری epoch سراسری |
 | source_window_revision | نسخهٔ ورودی منطقی پنجرهٔ هدف |
 | dirty_version | نسخهٔ دقیق کاری که ACK می‌شود |
 | capture_revision | مجموعهٔ اسناد گواهی‌شدهٔ هدف در لحظهٔ snapshot |
 
-commit_analysis زیر lock، تمام fenceها و vector مرجع را بررسی می‌کند؛ تغییر summary در حافظهٔ caller هم پذیرفته نمی‌شود. source/epoch/finding/model/feature/identity باید با snapshot منطبق باشند. cutoff همین شروع پنجره است. fingerprint مرجع از reference_fingerprint(snapshot) می‌آید و vector ورودی شامل summary_revision/hash و وضعیت پنجره‌ها را تثبیت می‌کند؛ روش WP03 انتخاب/تبدیل نمونه‌ها را در model/summary version خود مشخص می‌کند.
+commit_analysis زیر lock، revision/dirty/capture پنجرهٔ هدف، شمار/کلید/revision/hash دقیق Behaviorهای snapshot و vector مرجع مؤثر را بررسی می‌کند؛ تغییر summary یا حذف Behavior در حافظهٔ caller پذیرفته نمی‌شود. epochهای نتیجه باید با snapshot منطبق و در محدودهٔ نسخهٔ DB باشند؛ برابری با epoch سراسریِ فعلی شرط نیست. cutoff همین شروع پنجره است. fingerprint مرجع از reference_fingerprint(snapshot) می‌آید و vector ورودی شامل summary_revision/hash و وضعیت پنجره‌ها را تثبیت می‌کند؛ تغییر پنجره یا مرجع واقعاً مصرف‌شده، snapshot تازه می‌خواهد. روش WP03 انتخاب/تبدیل نمونه‌ها را در model/summary version خود مشخص می‌کند.
 
 PAST_DATA به پنجره‌های AVAILABLE واقعی نیاز دارد. witness باید behavior_key/revision فعلی همان scope و زمان علّی داشته باشد؛ یافتهٔ actor ارزیابی‌شده نمی‌تواند شاهد کاربر دیگری را به خود نسبت دهد یا هویتِ بعد از عملیات را به گذشته ببرد. تلاش ردشده برای access_denied_attempts/rate_limit_rejections هم kind شاهد مناسب می‌خواهد. NORMAL/ANOMALY روی پنجرهٔ هنوز پایان‌نیافته ذخیره نمی‌شود. این کنترل‌ها جای ممیزی یا آزمون دقت روش‌های WP03 را نمی‌گیرند.
 
@@ -113,10 +113,10 @@ python -B -m unittest -v tests.test_userid_storage_pg
 
 digest رفتارهای ذخیره‌شده و بازپخش مستقل نسخهٔ p24-userid-2.1 در scope یکسان، هر دو `0bb5ddd5669dd4129a6c52e3e8dcaedfd043d4d263de3a49da61a43dda94d3a5` بودند؛ بنابراین تطبیق فقط شمارش سطر نبود. publication چهار پنجره در محیط توسعه به ترتیب ۴۴٫۳۵، ۴۳٫۹۴، ۴۵٫۰۲ و ۴۴٫۵۶ ثانیه طول کشید، با اجرای هم‌زمان qualification مستقل و بدون کنترل بار پس‌زمینه. این اندازه‌گیری، ظرفیت یا latency سرور تولید نیست. نتیجهٔ PostgreSQL 16 و اجرای Windows از رسید واقعی CI خوانده شود.
 
-NOT_RUN: نصب روی سرور، اتصال ES زندهٔ نصب جدید، AD و مدل‌های واقعی، API/مرورگر، هم‌زمانی وب/AD/ingest، پایداری هشت‌ساعته و restore پشتیبان سرور. گام وابستهٔ بعدی WP03 است؛ Q01 تا Q06 و مجموعهٔ یک‌ساعتهٔ ۱۲ پنجره برای مراحل مربوط همچنان بازند.
+NOT_RUN در رسید تاریخی WP02: نصب روی سرور، اتصال ES زندهٔ نصب جدید، AD، API/مرورگر، هم‌زمانی وب/AD/ingest، پایداری هشت‌ساعته و restore پشتیبان سرور. AD، API/مرورگر و نقش‌های هم‌زمان پس از آن با دادهٔ مصنوعی و PostgreSQL واقعی مستقل آزموده شدند؛ نتیجهٔ جاری در [مرجع ۱٫۱۲](MASTER_PLAN_FA.md) است. آزمون‌های تولید و دادهٔ واقعیِ موردنیاز پذیرش همچنان انجام نشده‌اند.
 
 ## افزودهٔ WP03 و رابط جاری
 
 رابط فعال اکنون userid-storage-2 و قرارداد p24-userid-3 است. SQL 001 و checksum آن حفظ شده‌اند؛ 002 جداول analysis_entities و analysis_entity_history را اضافه می‌کند. DB نسخهٔ ۲٫۱ خودکار relabel نمی‌شود؛ این تحویل از DB آزمایشی تازه شروع می‌کند. گزارش زمان/digest و NOT_RUNهای بالا رسید تاریخی WP02 هستند؛ نتیجهٔ WP03 در DETECTORS_FA.md است.
 
-snapshot(..., include_entities=True) projection actorهای هدف و همهٔ service/networkها را در همان repeatable-read می‌خواند؛ body hash هر ردیف بررسی و دادهٔ projection هنگام commit دوباره تطبیق می‌شود. commit_analysis(..., entities=...) root/count manifest را کنترل می‌کند. current entityها، تاریخچهٔ تغییرناپذیر، reference vector تحلیل، summary/findings/retraction/ACK در یک transaction هستند. failure بعد از entity write هم rollback می‌شود. حدود entity برابر ۲۰۰هزار ردیف و ۱۲۸ MiB است. summary پنجره همچنان حداکثر ۲۵۶ KiB است و cap مرجع ۴۰٬۳۲۰ پنجره است؛ عبور از هر بودجه ACK ندارد. انتخاب default روش‌ها ۲۸۸ پنجره است؛ آمادگی و qualification افق‌های طولانی صریحاً در راهنمای WP03 آمده است.
+snapshot(..., include_entities=True) projection actorهای هدف و همهٔ service/networkها را در همان repeatable-read می‌خواند؛ body hash هر ردیف بررسی و دادهٔ projection هنگام commit دوباره تطبیق می‌شود. commit_analysis(..., entities=...) root/count manifest را کنترل می‌کند. current entityها، تاریخچهٔ تغییرناپذیر، reference vector تحلیل، summary/findings/retraction/ACK در یک transaction هستند. failure بعد از entity write هم rollback می‌شود. حدود entity برابر ۲۰۰هزار ردیف و ۱۲۸ MiB است؛ خواندن bodyها با cursor محدود و کنترل بودجه پیش از نگهداری هر ردیف انجام می‌شود. summary پنجره همچنان حداکثر ۲۵۶ KiB است و cap مرجع ۴۰٬۳۲۰ پنجره است؛ عبور از هر بودجه ACK ندارد. انتخاب default روش‌ها ۸۰۶۴ پنجره است؛ fallback کوتاه ۲۸۸ پنجره‌ای، افق پیش‌فرض نیست. آمادگی و qualification افق‌های طولانی در راهنمای WP03 آمده است. migration افزایشی 004 رسیدهای پس از commit و عمر صف را اضافه می‌کند؛ SQL 001 تا 003 ثابت‌اند.

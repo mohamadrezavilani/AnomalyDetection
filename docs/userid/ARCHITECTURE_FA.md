@@ -43,7 +43,7 @@ Core/Shared در CreateScope یک RequestID تازه و UserID nullable ایجا
 | userid_product/runtime | WP05 | کنترل lifecycle، نصب، Task، پورت و recovery |
 | contracts/userid و docs/userid | WP00 | قرارداد و تصمیم و نسخهٔ مشترک |
 
-WP00 این مسیرها را تعریف کرد؛ اکنون source/identity/extraction/replay در WP01 و storage/migrations در WP02 پیاده‌سازی شده‌اند. storage.analysis فقط رابط نگهداری نتیجه است؛ مدل‌ها، وب و runtime هدف بسته‌های بعدند. [تحویل WP01](EXTRACTION_FA.md) رابط واقعی و بودجه‌ها را توضیح می‌دهد. فایل __init__ ریشه، dependencyها و قراردادها نباید هم‌زمان و بدون هماهنگی در چند بسته تغییر کنند.
+WP00 این مسیرها را تعریف کرد؛ source/identity/extraction/replay، storage/migrations، مدل‌ها، وب و runtime در WP01 تا WP05 پیاده‌سازی و ادغام شده‌اند. اصلاحات R01 تا R17 نیز در PRهای 98 و 99 تحویل شدند؛ وضعیت و شواهد جاری در [مرجع ۱٫۱۲](MASTER_PLAN_FA.md) است. storage.analysis رابط snapshot و نگهداری نتیجه است و الگوریتم‌ها در analysis هستند. [تحویل WP01](EXTRACTION_FA.md) رابط و بودجه‌ها را توضیح می‌دهد. فایل __init__ ریشه، dependencyها و قراردادها نباید هم‌زمان و بدون هماهنگی در چند بسته تغییر کنند.
 
 ## جریان داده و مسئولیت commit
 
@@ -53,7 +53,7 @@ WP00 این مسیرها را تعریف کرد؛ اکنون source/identity/ext
 
 ۳. WP02 در یک تراکنش، revision رفتار/هویت/ویژگی، dirty و cursor انتشار را می‌نویسد. تکرار همان شواهد، رفتار یا revision تازه نمی‌سازد. seen_at یا زمان اجرای ابزار به‌تنهایی content hash را تغییر نمی‌دهد.
 
-۴. WP03 snapshot نسخه‌دار می‌خواند و پیش از ثبت، source_epoch و reference_epoch و revision مؤثر را کنترل می‌کند. نتیجه و ACK دقیق همان نسخه با هم commit می‌شوند. تغییر منبع هنگام محاسبه، نتیجهٔ کهنه را منتشر نمی‌کند.
+۴. WP03 snapshot نسخه‌دار می‌خواند و پیش از ثبت، revision/dirty/capture پنجرهٔ هدف، ورودی دقیق Behavior و vector مرجع مؤثر را کنترل می‌کند. source_epoch و reference_epoch منشأ snapshot هستند؛ افزایش نامرتبط آن‌ها به‌تنهایی باعث رد تحلیل نمی‌شود. نتیجه و ACK دقیق همان ورودی با هم commit می‌شوند. تغییر مؤثر منبع یا مرجع هنگام محاسبه، نتیجهٔ کهنه را منتشر نمی‌کند.
 
 ۵. تغییر شناسه از فقدان به اعتبار یا از اعتبار به تعارض، همان behavior_key را اصلاح می‌کند. سهم actor قبلی باید در پنجره و مرجع و پروندهٔ وابسته بازبینی/پس گرفته شود؛ تاریخچه و نظر انسانی حذف یا به حساب دیگری منتقل نمی‌شود.
 
