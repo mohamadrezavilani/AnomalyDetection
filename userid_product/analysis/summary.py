@@ -14,6 +14,7 @@ from userid_product.numeric import valid_catalog
 from userid_product.eligibility import actor as causal_actor
 from .policy import SUMMARY_VERSION
 from .statistics import vector, timing
+from .target_evidence import empty_counts,operation,add_operation,retain,representative
 
 
 def entity_id(kind,key):
@@ -71,13 +72,16 @@ def add_targets(row,body,svc,end,policy,*,attempt=False):
     for axis,_ in ROUTES.get(svc,()):
         token=subjects.get(axis)
         eligible=component(body,"input","targets",end) and isinstance(token,str) and len(token)==64
-        if attempt and not eligible:continue
         name=svc+"::"+axis
-        target=row["targets"].setdefault(name,dict(total=0,covered=0,identified_covered=0,attempt_requests=0,counts={},witnesses=[],limited=False,events=[],events_limited=False))
+        target=row["targets"].setdefault(name,dict(total=0,covered=0,identified_covered=0,attempt_requests=0,counts={},witnesses=[],limited=False,events=[],events_limited=False,
+            operations=[],operations_limited=False,operation_counts=empty_counts(),witness_groups={}))
         target["total"]+=1
+        if attempt:target["attempt_requests"]+=1
+        op=operation(body,eligible);add_operation(target['operation_counts'],op)
+        if len(target['operations'])<policy.actor_events:target['operations'].append(op)
+        else:target['operations_limited']=True
         if not eligible:continue
         target["covered"]+=1
-        if attempt:target["attempt_requests"]+=1
         if trusted_actor:target["identified_covered"]+=1
         if len(target["counts"])>=policy.distinct_values and token not in target["counts"]:
             target["limited"]=True;continue
@@ -85,7 +89,7 @@ def add_targets(row,body,svc,end,policy,*,attempt=False):
         if len(target["events"])<policy.actor_events:
             target["events"].append([body["occurred_at_ns"],token,body["behavior_key"],body["revision"]])
         else:target["events_limited"]=True
-        if len(target["witnesses"])<64:target["witnesses"].append(dict(behavior_key=body["behavior_key"],behavior_revision=body["revision"]))
+        retain(target,dict(behavior_key=body['behavior_key'],behavior_revision=body['revision']),token)
         if row["kind"]=="SERVICE" and trusted_actor:
             share=row["shared_targets"].setdefault(name,{})
             if token not in share and len(share)>=policy.distinct_values:target["limited"]=True;continue
@@ -202,7 +206,10 @@ def build(work,policy):
             transition=digest([a,b]);row["sequence"][transition]=row["sequence"].get(transition,0)+1
         for name in ("ips","actors","limited"):row[name].sort()
         for values in row["attempt_times"].values():values.sort(key=int)
-        for target in row["targets"].values():target["events"].sort(key=lambda event:(int(event[0]),event[2]))
+        for target in row["targets"].values():
+            target["events"].sort(key=lambda event:(int(event[0]),event[2]))
+            target['operations'].sort(key=lambda event:int(event[0]))
+            target['witnesses']=representative(target['witnesses'],lambda w:target['witness_groups'][w['behavior_key']])
     actors=[r for r in rows.values() if r["kind"]=="ACTOR" and r["count"]]
     # Hash ordering is independent of the arrival order and request time ties.
     reservoir=sorted(actors,key=lambda r:digest([work.start_ns,r["key"]]))[:policy.model_reservoir]

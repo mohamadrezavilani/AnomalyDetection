@@ -15,9 +15,10 @@ from userid_product.analysis.runner import run_one
 from userid_product.storage import Database,Repository,StorageError,StaleFence
 from userid_product.storage.protocol import FIVE,StorageLimits
 from .userid_storage_fixtures import T,SEEN,batch,hit
+from .userid_recheck_scenarios import RecheckOracles
 
 
-class NativeAnalysis(unittest.TestCase):
+class NativeAnalysis(RecheckOracles,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.environ.get("P24_USERID_TEST_DSN"):raise RuntimeError("P24_USERID_TEST_DSN_REQUIRED_NO_SKIP")

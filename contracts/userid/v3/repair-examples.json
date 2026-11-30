@@ -388,5 +388,139 @@
       "signal_start_ns": "1795850995000000000",
       "signal_end_ns": "1795851005000000000"
     }
+  },
+  "mixed_target_operations": {
+    "record_type": "AnalysisResult",
+    "contract_version": "p24-userid-3",
+    "source_scope": "pishkhan24:production:core",
+    "finding_key": "287bac1b7f4a1f19872f22db492c7d6d6e30659bf75d2ea30193e506f672e99b",
+    "finding_revision": 1,
+    "method": "target_diversity",
+    "model_version": "userid-ad-1",
+    "identity_policy_version": "userid-identity-2",
+    "feature_version": "userid-features-3",
+    "actor_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "service_key": "Services.v1/WaterBills",
+    "window_start_ns": "1795851000000000000",
+    "window_end_ns": "1795851300000000000",
+    "status": "ANOMALY",
+    "observed": 10,
+    "threshold": 5,
+    "reason_code": "ROLLING_FIVE_MINUTE_TARGET_COUNT",
+    "reference": {
+      "basis": "PAST_DATA",
+      "cutoff_ns": "1795851000000000000",
+      "windows": 12,
+      "samples": 36,
+      "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "identity_policy_version": "userid-identity-2",
+      "feature_version": "userid-features-3",
+      "model_version": "userid-ad-1"
+    },
+    "witnesses": [
+      {
+        "behavior_key": "34c5b2f878bdd38c41cdc49b905319f00a99e562280a591ac458d68b5de6723f",
+        "behavior_revision": 1
+      }
+    ],
+    "entity_type": "ACTOR",
+    "entity_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "dimension": "Services.v1/WaterBills::WaterBillID",
+    "source_epoch": 1,
+    "reference_epoch": 0,
+    "source_window_revision": 1,
+    "analyzed_at_ns": "1795851300000000000",
+    "details": {
+      "policy_version": "userid-detectors-1",
+      "metric": "Services.v1/WaterBills::WaterBillID",
+      "unit": "targets",
+      "reference_mode": "PERSONAL",
+      "horizon_windows": 2,
+      "coverage_total": 10,
+      "coverage_eligible": 10,
+      "lower_is_anomalous": false,
+      "baseline_median": null,
+      "baseline_mad": null,
+      "score_kind": "ROLLING_FIVE_MINUTE_TARGET_COUNT",
+      "limitations": [],
+      "signal_start_ns": "1795850995000000000",
+      "signal_end_ns": "1795851005000000000",
+      "service_role": "REQUESTED_OR_EXECUTED",
+      "operation_counts": {
+        "requests": 10,
+        "target_inputs": 10,
+        "executed": 1,
+        "reported_success": 1,
+        "access_denied": 9,
+        "rate_limited": 0,
+        "other_attempts": 0
+      }
+    }
+  },
+  "unknown_target_inputs": {
+    "record_type": "AnalysisResult",
+    "contract_version": "p24-userid-3",
+    "source_scope": "pishkhan24:production:core",
+    "finding_key": "17bc671739ae0384ee956d5f856fb72c9600825a73099a2787d4c0ce0aa28f0d",
+    "finding_revision": 1,
+    "method": "target_diversity",
+    "model_version": "userid-ad-1",
+    "identity_policy_version": "userid-identity-2",
+    "feature_version": "userid-features-3",
+    "actor_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "service_key": "Services.v1/WaterBills",
+    "window_start_ns": "1795851000000000000",
+    "window_end_ns": "1795851300000000000",
+    "status": "INSUFFICIENT_DATA",
+    "observed": null,
+    "threshold": null,
+    "reason_code": "CURRENT_FEATURE_COVERAGE_UNAVAILABLE",
+    "reference": {
+      "basis": "PAST_DATA",
+      "cutoff_ns": "1795851000000000000",
+      "windows": 12,
+      "samples": 36,
+      "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "identity_policy_version": "userid-identity-2",
+      "feature_version": "userid-features-3",
+      "model_version": "userid-ad-1"
+    },
+    "witnesses": [
+      {
+        "behavior_key": "34c5b2f878bdd38c41cdc49b905319f00a99e562280a591ac458d68b5de6723f",
+        "behavior_revision": 1
+      }
+    ],
+    "entity_type": "ACTOR",
+    "entity_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "dimension": "Services.v1/WaterBills::WaterBillID",
+    "source_epoch": 1,
+    "reference_epoch": 0,
+    "source_window_revision": 1,
+    "analyzed_at_ns": "1795851300000000000",
+    "details": {
+      "policy_version": "userid-detectors-1",
+      "metric": "Services.v1/WaterBills::WaterBillID",
+      "unit": "requests",
+      "reference_mode": "PERSONAL",
+      "horizon_windows": 1,
+      "coverage_total": 100,
+      "coverage_eligible": 12,
+      "lower_is_anomalous": false,
+      "baseline_median": null,
+      "baseline_mad": null,
+      "score_kind": "ROBUST_UPPER_TAIL",
+      "limitations": [],
+      "service_role": "REQUESTED",
+      "operation_counts": {
+        "requests": 100,
+        "target_inputs": 12,
+        "executed": 0,
+        "reported_success": 0,
+        "access_denied": 100,
+        "rate_limited": 0,
+        "other_attempts": 0
+      }
+    }
   }
 }

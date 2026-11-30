@@ -20,6 +20,28 @@ from .userid_storage_fixtures import T,FIVE
 
 
 class CompletionOracles(unittest.TestCase):
+    def test_recheck_rolling_diversity_witnesses_represent_the_distinct_targets(self):
+        prior=[behavior(80000+n,start=self.at,offset=FIVE-10_000_000_000,
+            target='same' if n<64 else 'other-'+str(n)) for n in range(74)]
+        current=[behavior(90000,start=self.at+FIVE,target='new')]
+        previous=reference(prior,start=self.at)
+        _,seen=self.run_case(current,at=self.at+FIVE,refs=self.refs+[previous])
+        decision=next(d for d in seen if d['method']=='target_diversity' and d['details']['horizon_windows']==2)
+        self.assertEqual((decision['status'],decision['observed']),('ANOMALY',12))
+        by_key={b['behavior_key']:b for b in prior+current}
+        tokens={by_key[w['behavior_key']]['features']['input']['data']['inquiry_subjects_v1']['WaterBillID'] for w in decision['witnesses']}
+        self.assertEqual(len(tokens),12)
+
+    def test_recheck_operation_counts_contract_rejects_inconsistent_case_explanations(self):
+        from contracts.userid.validate import ROOT
+        value=json.loads((ROOT/'repair-examples.json').read_text())['mixed_target_operations']
+        validate_record(value)
+        for field,n in (('requests',1),('reported_success',2),('access_denied',10)):
+            changed=deepcopy(value);changed['details']['operation_counts'][field]=n
+            with self.assertRaisesRegex(ValueError,'target_operation_counts_invalid'):validate_record(changed)
+        changed=deepcopy(value);changed['details']['service_role']='EXECUTED'
+        with self.assertRaisesRegex(ValueError,'target_operation_role_mismatch'):validate_record(changed)
+
     @classmethod
     def setUpClass(cls):
         cls.refs=history(actors=4)

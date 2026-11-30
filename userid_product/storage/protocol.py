@@ -46,6 +46,7 @@ class StorageLimits:
     summary_bytes: int = 262_144
     entity_rows: int = 200_000
     entity_bytes: int = 134_217_728
+    reference_actor_batch: int = 32
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class AnalysisSnapshot:
     quarantined_records: int = 0
     long_metrics: dict | None = None
     projection_digest: str | None = None
+    actor_references: object | None = None
 
     @property
     def fence(self):
