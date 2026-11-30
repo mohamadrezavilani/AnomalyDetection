@@ -235,6 +235,16 @@ def _analysis(record):
                     and (coverage["source_scope"],coverage["window_start_ns"],coverage["window_end_ns"])==
                         (record["source_scope"],record["window_start_ns"],record["window_end_ns"]),"coverage_evidence_mismatch")
     details=record["details"]
+    if 'operation_counts' in details:
+        counts=details['operation_counts']
+        require(record['method'] in ('target_diversity','repeated_target','shared_targets','long_target_enumeration')
+            and counts['requests']==details['coverage_total']
+            and counts['target_inputs']<=counts['requests']
+            and counts['executed']+counts['access_denied']+counts['rate_limited']+counts['other_attempts']==counts['requests']
+            and counts['reported_success']<=counts['executed'],'target_operation_counts_invalid')
+        attempted=counts['requests']-counts['executed']
+        expected_role='REQUESTED_OR_EXECUTED' if attempted and counts['executed'] else 'REQUESTED' if attempted else 'EXECUTED'
+        require(details.get('service_role')==expected_role,'target_operation_role_mismatch')
     require(("signal_start_ns" in details)==("signal_end_ns" in details),"signal_interval_pair_required")
     if "signal_start_ns" in details:
         first,last=int(details["signal_start_ns"]),int(details["signal_end_ns"])

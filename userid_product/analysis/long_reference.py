@@ -8,6 +8,7 @@ from itertools import groupby
 from userid_product.storage.protocol import FIVE
 from .statistics import robust
 from .periods import rolling_targets
+from .target_evidence import empty_counts,combine_counts
 
 
 def ready(ref,policy):
@@ -18,7 +19,7 @@ def ready(ref,policy):
 
 
 def _bucket():
-    return dict(count=0,ips=set(),ip_bad=False,targets={},samples=Counter(),bad=set(),witnesses={})
+    return dict(count=0,ips=set(),ip_bad=False,targets={},samples=Counter(),bad=set(),witnesses={},operations={})
 
 
 def _add(bucket,row,names,policy,target_period,reserve):
@@ -31,6 +32,8 @@ def _add(bucket,row,names,policy,target_period,reserve):
     for name in names:
         target=row['targets'].get(name)
         if target is None:continue
+        if target_period:
+            bucket['operations'][name]=combine_counts([bucket['operations'].get(name,{}),target.get('operation_counts',{})])
         bucket['samples'][name]+=target['covered']
         if target['limited'] or not target['total'] or target['covered']<policy.coverage*target['total']:
             bucket['bad'].add(name)
@@ -43,8 +46,8 @@ def _add(bucket,row,names,policy,target_period,reserve):
         if target_period:
             witnesses=bucket['witnesses'].setdefault(name,{})
             for w in target['witnesses']:
-                key=(w['behavior_key'],w['behavior_revision'])
-                if key not in witnesses and len(witnesses)<64:reserve(512);witnesses[key]=w
+                token=target.get('witness_groups',{}).get(w['behavior_key'])
+                if token and token not in witnesses and len(witnesses)<64:reserve(512);witnesses[token]=w
 
 
 def reduce_rows(references,rows,current,end_ns,reference_start,policy,budget):
@@ -71,7 +74,7 @@ def reduce_rows(references,rows,current,end_ns,reference_start,policy,budget):
             for name in names:
                 for method in ('repeated_target','target_diversity'):
                     value=rolling_targets(block_end,lookup,method,name,policy)
-                    if value is not None:
+                    if value is not None and (rolling_index==0 or value['covered'] and value['search_covered']):
                         rolling.setdefault((method,name),{})[rolling_index]=(value if rolling_index==0 else
                             dict(value=value['value'],samples=value['samples']))
                     else:rolling_unavailable.add((method,name,rolling_index))
@@ -120,7 +123,9 @@ def reduce_rows(references,rows,current,end_ns,reference_start,policy,budget):
                 current_bucket=buckets[h].get(0,{})
                 fitted[str(h)+'|'+method+'|'+str(name)]=dict(observed=observed,threshold=threshold,center=center,mad=mad,
                     samples=samples,periods=len(history),windows=len(history)*h,
-                    witnesses=list(current_bucket.get('witnesses',{}).get(name,{}).values()) if name else [])
+                    witnesses=list(current_bucket.get('witnesses',{}).get(name,{}).values()) if name else [],
+                    witness_groups={w['behavior_key']:token for token,w in current_bucket.get('witnesses',{}).get(name,{}).items()} if name else {},
+                    operation_counts=current_bucket.get('operations',{}).get(name,empty_counts()) if name and 0 in complete[h] else None)
         for name in names:
             for method in ('repeated_target','target_diversity'):
                 values=rolling.get((method,name),{})

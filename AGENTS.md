@@ -1,13 +1,15 @@
 # Current owner assignment 2026-11-30
 
 WP00 through WP05 and the first R01–R17 repairs were integrated in PRs 91–100.
-The independent review returned 63159178ea77ca9ad78fbeed72931ffe56afa4ea with
-four reproduced defects, rolling-time and reanalysis-boundary failures, and a
-long-reference capacity concern. The owner authorizes fixing these defects,
-qualifying the selective reader in isolation and preparing the evaluator handoff.
-Read the current roadmap, MASTER_PLAN_FA and CR-008 in COORDINATION_FA. Report
-synthetic regression completion separately from independent production accuracy,
-capacity, private replay, real server recovery and cutover, which remain NOT_RUN.
+The independent recheck accepted all six CR-009 scenarios on
+7d6c5d903946814d69af58bcf3dd15f60ca3f1df, but returned four new failures:
+recurring-user reference capacity, missing-input coverage, mixed rolling-case
+operation counts, and representative witnesses. The owner authorizes the CR-010
+repairs, original evaluator reproductions, bounded-batch and atomic-ACK tests,
+and a new evaluator handoff. Read MASTER_PLAN_FA 1.14 and CR-010. Keep real
+capacity, labelled accuracy, eight-hour pilot and production operations separate
+from synthetic/CI evidence. The existing presentation site and its temporary
+local timeout adjustment are outside this branch; preserve legacy repository bytes.
 
 - Implement and test in an independent branch; publish and merge after passing
   CI under the existing owner authorization. Keep the schema, validator, synthetic

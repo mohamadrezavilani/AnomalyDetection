@@ -297,6 +297,7 @@ def commit(repository, work, summary, findings, *, entities=None, fault=None):
                 if len(hashes)>=repository.limits.entity_rows:raise StorageError("REFERENCE_ENTITY_ROWS_BUDGET")
                 hashes[(row["start_ns"],row["entity_id"])]=row["body_hash"]
             if hashes!=supplied_entity_hashes:raise StorageError("REFERENCE_ENTITY_SNAPSHOT_MUTATED")
+        if work.actor_references is not None:work.actor_references.validate_database(repository)
         _findings(repository,work,findings)
         previous = conn.execute("SELECT * FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s", (work.source_scope,int(work.start_ns))).fetchone()
         revision = previous["revision"]+1 if previous else 1

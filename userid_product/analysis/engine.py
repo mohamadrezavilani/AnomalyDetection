@@ -22,6 +22,7 @@ from .summary import build, entity_id, _row
 from .statistics import robust, distribution_test, vector, burst
 from .seasonality import select as seasonal_references
 from .periods import collect as collect_period,rolling_targets
+from .target_evidence import witnesses as target_witnesses,role,combine_counts,representative
 
 
 @dataclass
@@ -79,6 +80,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         raise ValueError("ANALYSIS_POLICY_SNAPSHOT_MISMATCH")
     if int(now)<int(work.end_ns):raise ValueError("ANALYSIS_WINDOW_NOT_CLOSED")
     current=build(work,policy)
+    if work.actor_references is not None:work.actor_references.begin(work.references)
     references=[]
     for ref in work.references:
         if int(ref["end_ns"])>int(work.start_ns):raise ValueError("FUTURE_REFERENCE")
@@ -122,7 +124,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     def emit(method,row,dimension=None,*,status="INSUFFICIENT_DATA",observed=None,threshold=None,
              reason="REFERENCE_WARMUP",windows=0,samples=0,mode="UNAVAILABLE",center=None,mad=None,
              horizon=1,unit="requests",lower=False,score_kind="ROBUST_UPPER_TAIL",floor=False,witnesses=None,
-             coverage_total=None,coverage_eligible=None,reference_counts=None,signal=None,period_witnesses=None):
+             coverage_total=None,coverage_eligible=None,reference_counts=None,signal=None,period_witnesses=None,operations=None,period_groups=None):
         nonlocal decision_count
         if unit=="requests":unit={"target_diversity":"targets","long_target_enumeration":"targets",
             "shared_targets":"userids","actor_population":"userids","service_population":"userids",
@@ -131,6 +133,13 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         supplied_witnesses=list({(w["behavior_key"],w["behavior_revision"]):w for w in supplied_witnesses}.values())[:64]
         if coverage_total is None:coverage_total=int(observed or 0) if method in ("access_denied_attempts","invalid_session_attempts") else row["count"]
         if coverage_eligible is None:coverage_eligible=coverage_total
+        operations=(signal.get('operation_counts') if signal else operations) or (row['targets'].get(dimension,{}).get('operation_counts') if horizon==1 else None)
+        if operations and method in ('target_diversity','repeated_target','long_target_enumeration'):
+            coverage_total=operations['requests'];coverage_eligible=operations['target_inputs']
+            if status in ('NORMAL','ANOMALY') and (not coverage_total or coverage_eligible<policy.coverage*coverage_total):
+                status='INSUFFICIENT_DATA';reason='CURRENT_FEATURE_COVERAGE_UNAVAILABLE'
+        if signal and status=='NORMAL' and not signal['search_covered']:
+            status='INSUFFICIENT_DATA';reason='ROLLING_SEARCH_COVERAGE_UNAVAILABLE'
         counts=current.manifest["counts"]
         total=sum(counts.get(k,0) for k in ("COMPLETE","PENDING","CONFLICT","EXPIRED"))
         if status in ("NORMAL","ANOMALY") and (not current.manifest["source_complete"]
@@ -155,6 +164,8 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         value["details"]["reference_counts"]=reference_counts or dict(read_windows=len(references),effective_windows=windows)
         value["details"]["service_role"]=("REQUESTED_OR_EXECUTED" if row["targets"].get(dimension,{}).get("attempt_requests",0) else
             "REQUESTED" if method in ("access_denied_attempts","rate_limit_rejections","invalid_session_attempts") else "EXECUTED")
+        if operations:
+            value['details'].update(operation_counts=operations,service_role=role(operations))
         if method in ("repeated_target","shared_targets") and dimension in row["targets"] and horizon==1:
             measures=(row["targets"][dimension]["counts"] if method=="repeated_target" else
                 {token:len(actors) for token,actors in row["shared_targets"].get(dimension,{}).items()})
@@ -162,26 +173,35 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         if signal:
             value["details"].update(signal_start_ns=signal["start_ns"],signal_end_ns=signal["end_ns"])
             if signal["subject_token"]:value["details"]["subject_token"]=signal["subject_token"]
+            if not signal['search_covered']:value['details']['limitations'].append('ROLLING_SEARCH_INPUTS_INCOMPLETE')
         from userid_product.evidence import applicability
         candidates=current.evidence.get(entity_id(row["kind"],row["key"]),[])
         if method=="service_population":
             candidates=[b for group in current.evidence.values() for b in group]
-        value["witnesses"]=[dict(behavior_key=b["behavior_key"],behavior_revision=b["revision"]) for b in candidates
-            if applicability(value,b)[0]=="MATCHES_SIGNAL"][:64]
-        value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]}.values())
+        value['witnesses']=target_witnesses(value,candidates)
         if signal:
             value["witnesses"]=signal["witnesses"]
         elif period_witnesses is not None:
-            value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]+period_witnesses}.values())[:64]
+            value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]+period_witnesses}.values())
         elif horizon>1 and dimension in row["targets"]:
+            period_groups={}
             seen={(w["behavior_key"],w["behavior_revision"]) for w in value["witnesses"]}
             for ref in references:
                 if int(ref["start_ns"])<int(work.end_ns)-horizon*FIVE:continue
                 old=ref.get("entities",{}).get(entity_id(row["kind"],row["key"]))
+                period_groups.update((old or {}).get('targets',{}).get(dimension,{}).get('witness_groups',{}))
                 for witness in (old or {}).get("targets",{}).get(dimension,{}).get("witnesses",[]):
                     pair=(witness["behavior_key"],witness["behavior_revision"])
-                    if pair not in seen and len(value["witnesses"])<64:
+                    if pair not in seen:
                         seen.add(pair);value["witnesses"].append(witness)
+        if method=='long_target_enumeration' and dimension and horizon>1:
+            axis=dimension.rpartition('::')[2]
+            wanted={w['behavior_key'] for w in value['witnesses']}
+            groups=dict(period_groups or {})
+            groups.update({b['behavior_key']:b['features']['input']['data'].get('inquiry_subjects_v1',{}).get(axis)
+                for b in candidates if b['behavior_key'] in wanted})
+            value['witnesses']=representative(value['witnesses'],lambda w:groups.get(w['behavior_key']))
+        value['witnesses']=value['witnesses'][:64]
         if status=="ANOMALY" and not value["witnesses"]:
             if observed==0 and lower and current.manifest["source_complete"] and method in ("service_rate","actor_population","service_population"):
                 value["details"]["coverage_evidence"]=dict(version="userid-coverage-evidence-1",source_scope=work.source_scope,
@@ -277,17 +297,21 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         if work.long_metrics is not None:
             metric=work.long_metrics[entity_id(row["kind"],row["key"])][str(horizon)+'|'+method+'|'+str(dimension)]
             observed=metric['observed'];counts=dict(read_windows=len(references),effective_windows=metric['windows'],periods=metric['periods'])
-            if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon)
+            if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon,signal=metric.get('signal'),operations=metric.get('operation_counts'))
             if metric['periods']<policy.minimum_periods or metric['samples']<policy.minimum_period_samples:
-                return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=metric['windows'],samples=metric['samples'],reference_counts=counts)
+                return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=metric['windows'],samples=metric['samples'],reference_counts=counts,signal=metric.get('signal'),operations=metric.get('operation_counts'))
             anomaly=observed>metric['threshold']
             return emit(method,row,dimension,status="ANOMALY" if anomaly else "NORMAL",observed=observed,threshold=metric['threshold'],
                 reason="LONG_UPPER_TAIL" if anomaly else "WITHIN_REFERENCE",windows=metric['windows'],samples=metric['samples'],mode="PERSONAL",
                 center=metric['center'],mad=metric['mad'],horizon=horizon,reference_counts=counts,
                 unit="requests" if method in ("multi_scale_rate","repeated_target") else "targets",period_witnesses=metric['witnesses'],
-                signal=metric.get('signal'),score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if metric.get('signal') else "ROBUST_UPPER_TAIL")
+                signal=metric.get('signal'),operations=metric.get('operation_counts'),period_groups=metric.get('witness_groups'),score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if metric.get('signal') else "ROBUST_UPPER_TAIL")
         # Disjoint blocks; no multiplying a 5m observation into a long horizon.
         rolling=horizon==2 and method in ("target_diversity","repeated_target")
+        operations=combine_counts(r.get('targets',{}).get(dimension,{}).get('operation_counts',{}) for r in
+            [row]+[ref.get('entities',{}).get(entity_id(row['kind'],row['key']),{}) for ref in references
+                if int(ref['start_ns'])>=int(work.end_ns)-horizon*FIVE]) if dimension and len({int(work.start_ns)}|
+                {int(ref['start_ns']) for ref in references if int(ref['start_ns'])>=int(work.end_ns)-horizon*FIVE})==horizon else None
         def block(end,with_current=False):
             def lookup(at):
                 if with_current and at==int(work.start_ns):return True,row
@@ -296,7 +320,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
                 return True,ref.get("entities",{}).get(entity_id(row["kind"],row["key"]))
             return rolling_targets(end,lookup,method,dimension,policy) if rolling else collect_period(end,horizon,lookup,method,dimension,policy)
         observed=block(int(work.end_ns),True)
-        if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon)
+        if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon,operations=None if rolling else operations)
         signal=observed if rolling else None
         observed=observed["value"] if rolling else observed[0]
         history=[];samples=0;contributing=set()
@@ -304,17 +328,17 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         end=int(work.end_ns)-horizon*FIVE
         while end-horizon*FIVE>=int(work.reference_start_ns):
             value=block(end)
-            if value is not None:
+            if value is not None and (not rolling or value['covered'] and value['search_covered']):
                 history.append(value["value"] if rolling else value[0]);samples+=value["samples"] if rolling else value[1]
                 contributing.update(range(end-horizon*FIVE,end,FIVE))
             end-=horizon*FIVE
         counts=dict(read_windows=len(references),effective_windows=len(contributing),periods=len(history))
         if len(history)<policy.minimum_periods or samples<policy.minimum_period_samples:
-            return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=len(contributing),samples=samples,reference_counts=counts)
+            return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=len(contributing),samples=samples,reference_counts=counts,signal=signal,operations=operations)
         threshold,center,mad=robust(history,multiplier=policy.mad_multiplier,count=True)
         used=len(contributing)
         return emit(method,row,dimension,status="ANOMALY" if observed>threshold else "NORMAL",observed=observed,threshold=threshold,
-            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon,reference_counts=counts,unit="requests" if method=="repeated_target" or method=="multi_scale_rate" else "targets",signal=signal,score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if rolling else "ROBUST_UPPER_TAIL")
+            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon,reference_counts=counts,unit="requests" if method=="repeated_target" or method=="multi_scale_rate" else "targets",signal=signal,operations=operations,score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if rolling else "ROBUST_UPPER_TAIL")
 
     def target_methods(row):
         for name in sorted(row["targets"]):
@@ -325,6 +349,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             for method in ("repeated_target","target_diversity","long_target_enumeration"):emit(method,row,reason="REVIEWED_SUBJECT_AXIS_UNAVAILABLE")
 
     for eid,row in sorted(rows.items()):
+        if row['kind']=='ACTOR' and work.actor_references is not None:work.actor_references.load(eid)
         if row["kind"]=="NETWORK":
             groups=list(row["attempt_groups"].get("INVALID_SESSION",{}).values())
             n=row["attempts"].get("INVALID_SESSION",0)
@@ -400,6 +425,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
              reason="POPULATION_TAIL" if n>threshold else "WITHIN_REFERENCE",windows=len(population),samples=sum(population),mode="SERVICE",center=center,mad=mad,unit="userids")
     else:emit("service_population",population_row)
     # A method with no eligible entity remains visibly unassessed.
+    if work.actor_references is not None:work.actor_references.finish()
     health={m:dict(health[m] or {"INSUFFICIENT_DATA":1}) for m in METHODS}
     current.manifest.update(health=health,reasons={m:dict(reasons[m] or {"NO_ELIGIBLE_ENTITY":1}) for m in METHODS},
         decision_count=decision_count,decision_digest=decisions.hexdigest(),retention_policy="anomalies-and-health-1")

@@ -2205,6 +2205,49 @@
             "quarantined_records"
           ],
           "additionalProperties": false
+        },
+        "operation_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "target_inputs",
+            "executed",
+            "reported_success",
+            "access_denied",
+            "rate_limited",
+            "other_attempts"
+          ],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "target_inputs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "executed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reported_success": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "access_denied": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rate_limited": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "other_attempts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       },
       "required": [

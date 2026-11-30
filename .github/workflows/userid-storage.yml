@@ -13,6 +13,8 @@ on:
       - 'tests/userid_analysis_fixtures.py'
       - 'tools/qualify_userid_storage.py'
       - 'tools/qualify_userid_capacity.py'
+      - 'tools/qualify_userid_dense.py'
+      - 'tests/userid_recheck_scenarios.py'
       - 'docs/userid/**'
       - '.github/workflows/userid-storage.yml'
   push:
@@ -29,6 +31,8 @@ on:
       - 'tests/userid_analysis_fixtures.py'
       - 'tools/qualify_userid_storage.py'
       - 'tools/qualify_userid_capacity.py'
+      - 'tools/qualify_userid_dense.py'
+      - 'tests/userid_recheck_scenarios.py'
       - 'docs/userid/**'
       - '.github/workflows/userid-storage.yml'
   workflow_dispatch:
@@ -37,7 +41,7 @@ permissions:
 jobs:
   native-storage:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       matrix:
         postgres: ['16', '18']
