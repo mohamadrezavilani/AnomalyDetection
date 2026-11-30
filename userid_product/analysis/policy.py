@@ -12,8 +12,9 @@ SUMMARY_VERSION = "userid-summary-1"
 def code_fingerprint():
     root=Path(__file__).resolve().parents[2]
     paths=sorted((root/"userid_product"/"analysis").glob("*.py"))+[
-        root/"userid_product"/"subjects.py",root/"userid_product"/"evidence.py",root/"userid_product"/"observations.py",root/"userid_product"/"numeric.py",
+        root/"userid_product"/"subjects.py",root/"userid_product"/"evidence.py",root/"userid_product"/"eligibility.py",root/"userid_product"/"observations.py",root/"userid_product"/"numeric.py",
         root/"userid_product"/"extraction.py",root/"compact_ad"/"forest.py",
+        root/"userid_product"/"storage"/"projection.py",
         root/"compact_product"/"provider_rules.json"]
     return digest([(p.relative_to(root).as_posix(),hashlib.sha256(p.read_text(encoding="utf-8").encode("utf-8")).hexdigest()) for p in paths])
 

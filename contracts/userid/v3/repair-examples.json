@@ -273,5 +273,120 @@
       }
     },
     "finding_key": "24344b1c4bc781cf3f99126cce3b98e11223ef30e36bf0121f879fc66c990004"
+  },
+  "repeated_target_token": {
+    "record_type": "AnalysisResult",
+    "contract_version": "p24-userid-3",
+    "source_scope": "pishkhan24:production:core",
+    "finding_key": "7bd0909075ac47df930befb27175a9eadcbd91b8455668c6f24a60aa08cf73b5",
+    "finding_revision": 1,
+    "method": "repeated_target",
+    "model_version": "userid-ad-1",
+    "identity_policy_version": "userid-identity-2",
+    "feature_version": "userid-features-3",
+    "actor_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "service_key": "Services.v1/WaterBills",
+    "window_start_ns": "1795851000000000000",
+    "window_end_ns": "1795851300000000000",
+    "status": "ANOMALY",
+    "observed": 40,
+    "threshold": 10,
+    "reason_code": "REPEATED_REVIEWED_INPUT_TARGET",
+    "reference": {
+      "basis": "PAST_DATA",
+      "cutoff_ns": "1795851000000000000",
+      "windows": 12,
+      "samples": 36,
+      "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "identity_policy_version": "userid-identity-2",
+      "feature_version": "userid-features-3",
+      "model_version": "userid-ad-1"
+    },
+    "witnesses": [
+      {
+        "behavior_key": "34c5b2f878bdd38c41cdc49b905319f00a99e562280a591ac458d68b5de6723f",
+        "behavior_revision": 1
+      }
+    ],
+    "entity_type": "ACTOR",
+    "entity_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "dimension": "Services.v1/WaterBills::WaterBillID",
+    "source_epoch": 1,
+    "reference_epoch": 0,
+    "source_window_revision": 1,
+    "analyzed_at_ns": "1795851300000000000",
+    "details": {
+      "policy_version": "userid-detectors-1",
+      "metric": "Services.v1/WaterBills::WaterBillID",
+      "unit": "requests",
+      "reference_mode": "PERSONAL",
+      "horizon_windows": 1,
+      "coverage_total": 104,
+      "coverage_eligible": 104,
+      "lower_is_anomalous": false,
+      "baseline_median": null,
+      "baseline_mad": null,
+      "score_kind": "ROBUST_UPPER_TAIL",
+      "limitations": [],
+      "subject_token": "fb49927758a40c74ed3c3b980de22b2f65dc2581f97fb423093b46d3fa91f209"
+    }
+  },
+  "rolling_five_minute_interval": {
+    "record_type": "AnalysisResult",
+    "contract_version": "p24-userid-3",
+    "source_scope": "pishkhan24:production:core",
+    "finding_key": "287bac1b7f4a1f19872f22db492c7d6d6e30659bf75d2ea30193e506f672e99b",
+    "finding_revision": 1,
+    "method": "target_diversity",
+    "model_version": "userid-ad-1",
+    "identity_policy_version": "userid-identity-2",
+    "feature_version": "userid-features-3",
+    "actor_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "service_key": "Services.v1/WaterBills",
+    "window_start_ns": "1795851000000000000",
+    "window_end_ns": "1795851300000000000",
+    "status": "ANOMALY",
+    "observed": 10,
+    "threshold": 5,
+    "reason_code": "ROLLING_FIVE_MINUTE_TARGET_COUNT",
+    "reference": {
+      "basis": "PAST_DATA",
+      "cutoff_ns": "1795851000000000000",
+      "windows": 12,
+      "samples": 36,
+      "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "identity_policy_version": "userid-identity-2",
+      "feature_version": "userid-features-3",
+      "model_version": "userid-ad-1"
+    },
+    "witnesses": [
+      {
+        "behavior_key": "34c5b2f878bdd38c41cdc49b905319f00a99e562280a591ac458d68b5de6723f",
+        "behavior_revision": 1
+      }
+    ],
+    "entity_type": "ACTOR",
+    "entity_key": "9b45ef823a96b743e853cca52804ec5e9ec0d2e72a9a1c64b2d7dcc6f7d53d64",
+    "dimension": "Services.v1/WaterBills::WaterBillID",
+    "source_epoch": 1,
+    "reference_epoch": 0,
+    "source_window_revision": 1,
+    "analyzed_at_ns": "1795851300000000000",
+    "details": {
+      "policy_version": "userid-detectors-1",
+      "metric": "Services.v1/WaterBills::WaterBillID",
+      "unit": "targets",
+      "reference_mode": "PERSONAL",
+      "horizon_windows": 2,
+      "coverage_total": 104,
+      "coverage_eligible": 104,
+      "lower_is_anomalous": false,
+      "baseline_median": null,
+      "baseline_mad": null,
+      "score_kind": "ROLLING_FIVE_MINUTE_TARGET_COUNT",
+      "limitations": [],
+      "signal_start_ns": "1795850995000000000",
+      "signal_end_ns": "1795851005000000000"
+    }
   }
 }

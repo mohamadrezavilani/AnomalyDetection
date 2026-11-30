@@ -41,6 +41,38 @@ class CompletionOracles(unittest.TestCase):
         b['features'].update(actor_eligible=False,account_eligible=False)
         return b
 
+    def test_review_shared_target_requires_identity_known_at_operation(self):
+        bodies=[behavior(n+1,str(100+n),start=self.at) for n in range(12)]
+        for body in bodies[1:]:
+            body['identity']['identity_as_of_ns']=str(int(body['occurred_at_ns'])+2_000_000_000)
+        _,decisions=self.run_case(bodies)
+        result=self.get(decisions,'shared_targets')[0]
+        self.assertEqual(result['status'],'INSUFFICIENT_DATA')
+        self.assertEqual((result['details']['coverage_eligible'],result['details']['coverage_total']),(1,12))
+
+    def test_review_repeated_target_witnesses_prove_the_maximum_token(self):
+        from compact_behavior.extract import digest
+        bodies=sorted([behavior(n+1,start=self.at) for n in range(104)],key=lambda b:b['behavior_key'])
+        for n,body in enumerate(bodies):
+            body['features']['input']['data']['inquiry_subjects_v1']['WaterBillID']=digest(str(n) if n<64 else 'repeated-bill')
+        _,decisions=self.run_case(bodies)
+        result=[d for d in self.get(decisions,'repeated_target') if d['details']['horizon_windows']==1][0]
+        self.assertEqual((result['status'],result['observed']),('ANOMALY',40))
+        expected={b['behavior_key'] for b in bodies[64:]}
+        self.assertTrue(result['witnesses'])
+        self.assertTrue(all(w['behavior_key'] in expected for w in result['witnesses']))
+
+    def test_review_boundary_signal_requires_actual_five_minute_span(self):
+        policy=replace(Policy(),minimum_windows=3,minimum_samples=1,minimum_current=1,horizons=(2,))
+        refs=[reference([behavior(w+1,start=T+w*FIVE)],start=T+w*FIVE,policy=policy) for w in range(6)]
+        previous=[behavior(100+n,start=T+6*FIVE,offset=(1+n*60)*1_000_000_000,target=str(n)) for n in range(5)]
+        refs.append(reference(previous,start=T+6*FIVE,policy=policy))
+        current=[behavior(200+n,start=T+7*FIVE,offset=(58+n*60)*1_000_000_000,target=str(n+5)) for n in range(5)]
+        _,decisions=self.run_case(current,refs=refs,at=T+7*FIVE,policy=policy)
+        result=[d for d in self.get(decisions,'target_diversity') if d['details']['horizon_windows']==2][0]
+        self.assertLessEqual(result['observed'],5)
+        self.assertNotEqual(result['status'],'ANOMALY')
+
     def test_r04_all_missing_identity_is_unknown_population_but_known_service_volume(self):
         bodies=[self.missing_identity(behavior(n+1,start=self.at)) for n in range(36)]
         for b in bodies:validate_record(b)

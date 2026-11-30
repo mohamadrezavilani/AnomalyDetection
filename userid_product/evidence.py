@@ -6,6 +6,7 @@ UI must expose a stored witness that does not substantiate its signal's axis.
 from compact_behavior import inquiry
 from userid_product.analysis.summary import ip
 from userid_product.storage.protocol import FIVE
+from userid_product.eligibility import TARGET_METHODS,requested_target
 
 
 def applicability(finding,behavior):
@@ -13,14 +14,16 @@ def applicability(finding,behavior):
     at=behavior["occurred_at_ns"];end=int(finding["window_end_ns"])
     start=end-finding["details"]["horizon_windows"]*FIVE
     if at is None or not start<=int(at)<end:return "OUTSIDE_SIGNAL","WITNESS_OUTSIDE_TARGET_PERIOD"
+    if "signal_start_ns" in finding["details"] and not int(finding["details"]["signal_start_ns"])<=int(at)<int(finding["details"]["signal_end_ns"]):
+        return "OUTSIDE_SIGNAL","WITNESS_OUTSIDE_EVENT_INTERVAL"
     f=behavior["features"];i=behavior["identity"];method=finding["method"]
     attempt=behavior["observations"]["attempt"]
-    target_method=method in ("target_diversity","repeated_target","long_target_enumeration","shared_targets")
+    target_method=method in TARGET_METHODS
     subject_service=attempt["requested_service"] if attempt and target_method else behavior["service_key"]
     if finding["entity_type"]=="ACTOR":
         if (i["status"]!="VALID" or i["actor_key"]!=finding["actor_key"] or i["identity_as_of_ns"] is None
                 or int(i["identity_as_of_ns"])>int(at)):return "OUTSIDE_SIGNAL","WITNESS_ACTOR_MISMATCH"
-        if method not in ("access_denied_attempts","rate_limit_rejections") and not (target_method and attempt) and not f["actor_eligible"]:
+        if method not in ("access_denied_attempts","rate_limit_rejections") and not (target_method and requested_target(behavior)) and not f["actor_eligible"]:
             return "INSUFFICIENT_FEATURES","WITNESS_ACTOR_INELIGIBLE"
     if method=="peer_actor_rate" and behavior["service_key"]!=finding["dimension"]:
         return "OUTSIDE_SIGNAL","WITNESS_SERVICE_MISMATCH"
@@ -45,6 +48,8 @@ def applicability(finding,behavior):
         if (not component["eligibility"]["targets"] or component["observed_at_ns"] is None or int(component["observed_at_ns"])>=cutoff
                 or not component["data"].get(inquiry.POLICY,{}).get(axis)):
             return "INSUFFICIENT_FEATURES","WITNESS_SUBJECT_UNAVAILABLE"
+        if finding["details"].get("subject_token") and component["data"][inquiry.POLICY][axis]!=finding["details"]["subject_token"]:
+            return "OUTSIDE_SIGNAL","WITNESS_SUBJECT_TOKEN_MISMATCH"
     if method in ("response_shape","response_numeric"):
         component=f["output"];axis="shape" if method=="response_shape" else "numeric"
         if (not component["eligibility"][axis] or component["observed_at_ns"] is None or int(component["observed_at_ns"])>=end):

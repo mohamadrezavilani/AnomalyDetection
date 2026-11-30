@@ -12,6 +12,7 @@ on:
       - 'tests/test_userid_analysis*'
       - 'tests/userid_analysis_fixtures.py'
       - 'tools/qualify_userid_storage.py'
+      - 'tools/qualify_userid_capacity.py'
       - 'docs/userid/**'
       - '.github/workflows/userid-storage.yml'
   push:
@@ -27,6 +28,7 @@ on:
       - 'tests/test_userid_analysis*'
       - 'tests/userid_analysis_fixtures.py'
       - 'tools/qualify_userid_storage.py'
+      - 'tools/qualify_userid_capacity.py'
       - 'docs/userid/**'
       - '.github/workflows/userid-storage.yml'
   workflow_dispatch:

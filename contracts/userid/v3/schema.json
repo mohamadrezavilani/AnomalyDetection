@@ -2152,6 +2152,16 @@
           ],
           "additionalProperties": false
         },
+        "subject_token": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signal_start_ns": {
+          "$ref": "#/$defs/Nanoseconds"
+        },
+        "signal_end_ns": {
+          "$ref": "#/$defs/Nanoseconds"
+        },
         "service_role": {
           "enum": [
             "REQUESTED",

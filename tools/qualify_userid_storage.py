@@ -102,6 +102,7 @@ def main(argv=None):
     parser.add_argument("--web",action="store_true",help="Include WP04 native HTTP/read-model tests")
     parser.add_argument("--browser",action="store_true",help="Also exercise WP04 with actual Chromium")
     parser.add_argument("--runtime",action="store_true",help="Also exercise WP05 processes and actual backup/restore")
+    parser.add_argument("--capacity",action="store_true",help="Also exercise a separate synthetic 8064-window reference database")
     args = parser.parse_args(argv)
     if os.name!="posix":
         parser.error("local cluster harness requires Linux; use explicit test DSN on other platforms")
@@ -130,6 +131,7 @@ def main(argv=None):
                     raise RuntimeError("ISOLATED_POSTGRESQL_START_FAILED") from None
                 time.sleep(.1)
         raise RuntimeError("ISOLATED_POSTGRESQL_START_TIMEOUT")
+    completed=False
     try:
         subprocess.run([str(args.pg_bin/"initdb"),"-D",str(cluster/"data"),"-L",str(args.pg_share),
             "--no-locale","--encoding=UTF8","--auth-local=trust","--auth-host=trust","-U",config["user"]],
@@ -153,6 +155,9 @@ def main(argv=None):
         report = dict(status="NATIVE_VERIFIED",postgresql_version=pg_version,native_test_log=str(test_log))
         if args.capture:
             report["real_capture_replay"] = captures(config,args.capture)
+        if args.capacity:
+            from tools.qualify_userid_capacity import qualify
+            report['reference_capacity']=qualify(config)
         before = fingerprint(config)
         os.killpg(server.pid,signal.SIGKILL)
         server.wait(timeout=10)
@@ -162,6 +167,7 @@ def main(argv=None):
         if before!=after:
             raise RuntimeError("CRASH_RECOVERY_DATA_MISMATCH")
         args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+        completed=True
         print(json.dumps(dict(status=report["status"],crash_restart_fingerprint_match=True,report=str(args.report))),flush=True)
         return 0
     finally:
@@ -173,7 +179,10 @@ def main(argv=None):
                 os.killpg(server.pid,signal.SIGKILL)
                 server.wait(timeout=10)
         log.close()
-        shutil.rmtree(cluster)
+        shutil.copyfile(cluster/'server.log',args.report.with_suffix('.postgres.log'))
+        if completed:shutil.rmtree(cluster)
+        else:
+            print(json.dumps(dict(status='DISPOSABLE_CLUSTER_RETAINED_FOR_DIAGNOSIS',path=str(cluster))),flush=True)
 
 
 if __name__=="__main__":

@@ -21,7 +21,7 @@ from .policy import Policy, POLICY_VERSION, SUMMARY_VERSION, METHODS, OTP_APIS,g
 from .summary import build, entity_id, _row
 from .statistics import robust, distribution_test, vector, burst
 from .seasonality import select as seasonal_references
-from .periods import collect as collect_period
+from .periods import collect as collect_period,rolling_targets
 
 
 @dataclass
@@ -50,15 +50,15 @@ def _metric(row,method,dimension,policy):
         return (len(row["ips"]),row["ip_covered"]) if _covered(row,"ip_covered",policy) and "ips" not in row["limited"] else (None,row["ip_covered"])
     if method=="actor_population":
         if row["count"]==0:return 0,0
-        return (len(row["actors"]),row["identity_covered"]) if _covered(row,"identity_covered",policy) and "actors" not in row["limited"] else (None,row["identity_covered"])
+        return (row.get("actor_count",len(row["actors"])),row["identity_covered"]) if _covered(row,"identity_covered",policy) and "actors" not in row["limited"] else (None,row["identity_covered"])
     if method in ("repeated_target","target_diversity","shared_targets"):
         target=_target(row,dimension,policy)
         if target is None:return None,row["targets"].get(dimension,{}).get("covered",0)
-        if method=="repeated_target":return max(target["counts"].values(),default=0),target["covered"]
-        if method=="target_diversity":return len(target["counts"]),target["covered"]
+        if method=="repeated_target":return target.get("maximum",max(target.get("counts",{}).values(),default=0)),target["covered"]
+        if method=="target_diversity":return target.get("distinct",len(target.get("counts",{}))),target["covered"]
         joint=target.get("identified_covered",0)
         if joint<policy.coverage*target["total"]:return None,joint
-        return max(map(len,row["shared_targets"].get(dimension,{}).values()),default=0),joint
+        return target.get("shared_max",max(map(len,row["shared_targets"].get(dimension,{}).values()),default=0)),joint
     if method=="response_numeric":
         value=row["numeric"].get(dimension)
         if value and "numeric" not in row["limited"] and value["count"]>=policy.coverage*row["count"]:
@@ -122,7 +122,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     def emit(method,row,dimension=None,*,status="INSUFFICIENT_DATA",observed=None,threshold=None,
              reason="REFERENCE_WARMUP",windows=0,samples=0,mode="UNAVAILABLE",center=None,mad=None,
              horizon=1,unit="requests",lower=False,score_kind="ROBUST_UPPER_TAIL",floor=False,witnesses=None,
-             coverage_total=None,coverage_eligible=None,reference_counts=None):
+             coverage_total=None,coverage_eligible=None,reference_counts=None,signal=None,period_witnesses=None):
         nonlocal decision_count
         if unit=="requests":unit={"target_diversity":"targets","long_target_enumeration":"targets",
             "shared_targets":"userids","actor_population":"userids","service_population":"userids",
@@ -155,6 +155,13 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         value["details"]["reference_counts"]=reference_counts or dict(read_windows=len(references),effective_windows=windows)
         value["details"]["service_role"]=("REQUESTED_OR_EXECUTED" if row["targets"].get(dimension,{}).get("attempt_requests",0) else
             "REQUESTED" if method in ("access_denied_attempts","rate_limit_rejections","invalid_session_attempts") else "EXECUTED")
+        if method in ("repeated_target","shared_targets") and dimension in row["targets"] and horizon==1:
+            measures=(row["targets"][dimension]["counts"] if method=="repeated_target" else
+                {token:len(actors) for token,actors in row["shared_targets"].get(dimension,{}).items()})
+            if measures:value["details"]["subject_token"]=min(measures,key=lambda token:(-measures[token],token))
+        if signal:
+            value["details"].update(signal_start_ns=signal["start_ns"],signal_end_ns=signal["end_ns"])
+            if signal["subject_token"]:value["details"]["subject_token"]=signal["subject_token"]
         from userid_product.evidence import applicability
         candidates=current.evidence.get(entity_id(row["kind"],row["key"]),[])
         if method=="service_population":
@@ -162,7 +169,11 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         value["witnesses"]=[dict(behavior_key=b["behavior_key"],behavior_revision=b["revision"]) for b in candidates
             if applicability(value,b)[0]=="MATCHES_SIGNAL"][:64]
         value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]}.values())
-        if horizon>1 and dimension in row["targets"]:
+        if signal:
+            value["witnesses"]=signal["witnesses"]
+        elif period_witnesses is not None:
+            value["witnesses"]=list({(w["behavior_key"],w["behavior_revision"]):w for w in value["witnesses"]+period_witnesses}.values())[:64]
+        elif horizon>1 and dimension in row["targets"]:
             seen={(w["behavior_key"],w["behavior_revision"]) for w in value["witnesses"]}
             for ref in references:
                 if int(ref["start_ns"])<int(work.end_ns)-horizon*FIVE:continue
@@ -263,24 +274,38 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             mode="PERSONAL" if row["kind"]=="ACTOR" else "SERVICE",center=center,mad=mad,unit="distance",score_kind="JENSEN_SHANNON_DISTANCE",coverage_eligible=row[coverage],reference_counts=counts)
 
     def long_period(method,row,horizon,dimension=None):
+        if work.long_metrics is not None:
+            metric=work.long_metrics[entity_id(row["kind"],row["key"])][str(horizon)+'|'+method+'|'+str(dimension)]
+            observed=metric['observed'];counts=dict(read_windows=len(references),effective_windows=metric['windows'],periods=metric['periods'])
+            if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon)
+            if metric['periods']<policy.minimum_periods or metric['samples']<policy.minimum_period_samples:
+                return emit(method,row,dimension,observed=observed,horizon=horizon,reason="LONG_REFERENCE_WARMUP",windows=metric['windows'],samples=metric['samples'],reference_counts=counts)
+            anomaly=observed>metric['threshold']
+            return emit(method,row,dimension,status="ANOMALY" if anomaly else "NORMAL",observed=observed,threshold=metric['threshold'],
+                reason="LONG_UPPER_TAIL" if anomaly else "WITHIN_REFERENCE",windows=metric['windows'],samples=metric['samples'],mode="PERSONAL",
+                center=metric['center'],mad=metric['mad'],horizon=horizon,reference_counts=counts,
+                unit="requests" if method in ("multi_scale_rate","repeated_target") else "targets",period_witnesses=metric['witnesses'],
+                signal=metric.get('signal'),score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if metric.get('signal') else "ROBUST_UPPER_TAIL")
         # Disjoint blocks; no multiplying a 5m observation into a long horizon.
+        rolling=horizon==2 and method in ("target_diversity","repeated_target")
         def block(end,with_current=False):
             def lookup(at):
                 if with_current and at==int(work.start_ns):return True,row
                 ref=refs.get(at)
                 if ref is None:return False,None
                 return True,ref.get("entities",{}).get(entity_id(row["kind"],row["key"]))
-            return collect_period(end,horizon,lookup,method,dimension,policy)
+            return rolling_targets(end,lookup,method,dimension,policy) if rolling else collect_period(end,horizon,lookup,method,dimension,policy)
         observed=block(int(work.end_ns),True)
         if observed is None:return emit(method,row,dimension,reason="HORIZON_GAP_OR_FEATURE_LIMIT",horizon=horizon)
-        observed,_=observed
+        signal=observed if rolling else None
+        observed=observed["value"] if rolling else observed[0]
         history=[];samples=0;contributing=set()
         # Leave the target period entirely out of the reference distribution.
         end=int(work.end_ns)-horizon*FIVE
         while end-horizon*FIVE>=int(work.reference_start_ns):
             value=block(end)
             if value is not None:
-                history.append(value[0]);samples+=value[1]
+                history.append(value["value"] if rolling else value[0]);samples+=value["samples"] if rolling else value[1]
                 contributing.update(range(end-horizon*FIVE,end,FIVE))
             end-=horizon*FIVE
         counts=dict(read_windows=len(references),effective_windows=len(contributing),periods=len(history))
@@ -289,7 +314,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         threshold,center,mad=robust(history,multiplier=policy.mad_multiplier,count=True)
         used=len(contributing)
         return emit(method,row,dimension,status="ANOMALY" if observed>threshold else "NORMAL",observed=observed,threshold=threshold,
-            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon,reference_counts=counts,unit="requests" if method=="repeated_target" or method=="multi_scale_rate" else "targets")
+            reason="LONG_UPPER_TAIL" if observed>threshold else "WITHIN_REFERENCE",windows=used,samples=samples,mode="PERSONAL",center=center,mad=mad,horizon=horizon,reference_counts=counts,unit="requests" if method=="repeated_target" or method=="multi_scale_rate" else "targets",signal=signal,score_kind="ROLLING_FIVE_MINUTE_TARGET_COUNT" if rolling else "ROBUST_UPPER_TAIL")
 
     def target_methods(row):
         for name in sorted(row["targets"]):
@@ -378,6 +403,8 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
     health={m:dict(health[m] or {"INSUFFICIENT_DATA":1}) for m in METHODS}
     current.manifest.update(health=health,reasons={m:dict(reasons[m] or {"NO_ELIGIBLE_ENTITY":1}) for m in METHODS},
         decision_count=decision_count,decision_digest=decisions.hexdigest(),retention_policy="anomalies-and-health-1")
+    from .receipt import certificate
+    current.manifest["analysis_receipt"]=certificate(work,current.manifest,current.entities,findings)
     return AnalysisBatch(current.manifest,current.entities,findings,health)
 
 
