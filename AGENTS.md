@@ -1,12 +1,13 @@
 # Current owner assignment 2026-11-30
 
 WP00 through WP05 and the first R01–R17 repairs were integrated in PRs 91–100.
-The independent recheck accepted all six CR-009 scenarios on
-7d6c5d903946814d69af58bcf3dd15f60ca3f1df, but returned four new failures:
-recurring-user reference capacity, missing-input coverage, mixed rolling-case
-operation counts, and representative witnesses. The owner authorizes the CR-010
-repairs, original evaluator reproductions, bounded-batch and atomic-ACK tests,
-and a new evaluator handoff. Read MASTER_PLAN_FA 1.14 and CR-010. Keep real
+The independent recheck accepted all four CR-010 scenarios on
+9058b65c9ec8e55279adbf98f80b270557cfbfb8, but returned two new failures:
+unsupported rolling peaks hiding supported anomalies, and unrelated historical
+IP groups exhausting the reference budget. The owner authorizes the CR-011
+repairs, original evaluator reproductions, covered-interval/reference parity,
+queue progression and an offline traffic profile from available replay data.
+Read MASTER_PLAN_FA 1.15 and CR-011. Keep real
 capacity, labelled accuracy, eight-hour pilot and production operations separate
 from synthetic/CI evidence. The existing presentation site and its temporary
 local timeout adjustment are outside this branch; preserve legacy repository bytes.

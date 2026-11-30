@@ -86,6 +86,8 @@ def captures(config, paths):
         logical_requests=count("requests"),document_manifests=count("source_documents"),
         identity_status=dict(identities),behavior_state=dict(states),normalized_behavior_digest=digest(signatures),
         replay_status=replay["status"],state_after_replay_unchanged=True,analysis=analysis)
+    from tools.profile_userid_history import profile
+    result['recurrence_profile']=profile(repository,scope)
     db.close()
     return result
 
