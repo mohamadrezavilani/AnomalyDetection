@@ -1,6 +1,6 @@
 # اجرای مستقل و نگهداری نسخهٔ قدیمی — WP05
 
-مرجع مشترک ۱٫۱۱، ۲۹ نوامبر ۲۰۲۶ تهران. تحویل اصلی WP05 در PR 97 و commit 6e4b301 ثبت شد؛ build آن USERID-RUNTIME-20261129-1 بود. بستهٔ اصلاحی فعلی USERID-RUNTIME-20261129-REVIEW است؛ [CR-007 و CR-008](COORDINATION_FA.md) اصلاحات دریافت، پوشش، شاهد، مدل، صف، حافظه و ادامهٔ عملیات را تکمیل می‌کنند؛ migration 004 افزایشی و rebuild صریح projection نسخهٔ ۲ همراه آن‌اند. [مرجع جاری](MASTER_PLAN_FA.md) دامنه و محدودیت آن را مشخص می‌کند. migrationهای 001 تا 003 و byteهای قدیمی ثابت‌اند. این تحویل توسعه، اجرای فرمان روی سرور یا پذیرش ظرفیت واقعی نیست؛ R15 در کد با صف DB و reconnect آزموده شده است؛ عملیات واقعی سرور همچنان NOT_RUN است.
+مرجع مشترک ۱٫۱۲، ۳۰ نوامبر ۲۰۲۶ تهران. تحویل اصلی WP05 در PR 97 و commit 6e4b301 ثبت شد؛ build آن USERID-RUNTIME-20261129-1 بود. بستهٔ اصلاحی فعلی USERID-RUNTIME-20261129-REVIEW در PR 99 و commit `30ce4235ca7cd72bb0ec25a6abbfbb55010b6231` ادغام شده است؛ [CR-007 و CR-008](COORDINATION_FA.md) اصلاحات دریافت، پوشش، شاهد، مدل، صف، حافظه و ادامهٔ عملیات را تکمیل کردند؛ migration 004 افزایشی و rebuild صریح projection نسخهٔ ۲ همراه آن‌اند. [مرجع جاری](MASTER_PLAN_FA.md) رسید چهار workflow موفق و دامنهٔ تحویل را ثبت می‌کند. migrationهای 001 تا 003 و byteهای قدیمی ثابت‌اند. این تحویل توسعه، اجرای فرمان روی سرور یا پذیرش ظرفیت واقعی نیست؛ R15 در کد با صف DB و reconnect آزموده شده است؛ عملیات واقعی سرور همچنان NOT_RUN است.
 
 ## اجزای قابل اجرا
 
@@ -8,7 +8,7 @@
 |---|---|
 | prepare | بررسی manifest، مسیر واقعی، DB/instance/source و migration صریح؛ به‌صورت پیش‌فرض PLAN_ONLY |
 | ingest | پنجرهٔ کامل ES با projection حاوی UserID؛ استخراج و publication اتمیک WP02 |
-| analysis | اجرای run_one موجود WP03 و projection/ACK موجود WP04؛ بدون تغییر روش یا مدل |
+| analysis | اجرای run_one نسخه‌دار WP03، projection و ACK اتمیک؛ تغییر fingerprint مدل، مرجع ناسازگار را در صف بازسازی قرار می‌دهد |
 | web | Waitress روی تنها پورت ۵۰۲۲؛ تنظیمات و secret و reviewer مستقل |
 | history | یک بازهٔ صریحِ پوشش‌داده‌شده، حداکثر ۲۸۸ پنجره؛ تقدم دریافت و صف AD |
 | supervisor | نقش‌های فعال همین نصب؛ حداکثر سه تلاش راه‌اندازی، با شمارش پایدار |
@@ -53,7 +53,7 @@ python -B -m userid_product.runtime prepare --config ABSOLUTE_DEPLOYMENT_JSON --
 python -B -m userid_product.runtime status --config ABSOLUTE_DEPLOYMENT_JSON
 ```
 
-برای DB موجودِ متعلق به همین نصب، create-database حذف می‌شود. prepare ضمن ایجاد source دقیق، migrationهای موجود را صریح اجرا می‌کند؛ داده reset نمی‌شود. تغییر نصب در حال اجرا پذیرفته نمی‌شود. وب خودکار migrate/backfill نمی‌کند.
+برای DB موجودِ متعلق به همین نصب، create-database حذف می‌شود. prepare ضمن ایجاد source دقیق، migrationهای موجود، از جمله 004_observations.sql، را صریح اجرا می‌کند؛ داده reset نمی‌شود. پیش از بررسی اپراتوری پرونده‌های موجود، rebuild صریح projection نسخهٔ ۲ لازم است؛ مسیر و رسید آن در [راهنمای وب](WEB_FA.md) آمده است. تغییر نصب در حال اجرا پذیرفته نمی‌شود. وب خودکار migrate/backfill نمی‌کند.
 
 start، stop، rollback، prepare، task-install، task-disable، backup، restore و legacy-freeze بدون --apply فقط برنامه برمی‌گردانند. run، scheduled و archive-web entry point پردازه‌اند؛ مسیر کنترل عادی start است. status و version خواندنی‌اند. legacy-inventory فقط با --receipt یک گزارش محلی می‌نویسد.
 
@@ -86,7 +86,7 @@ Taskهای Windows فقط P24-UserID-INSTANCE-supervisor و P24-UserID-INSTANCE-
 
 ۱. ثبت inventory خواندنی و config مستقل؛ تثبیت code قدیمی و تأیید نمایش فعلی، backup/restore قبلی و شواهد native/browser/recovery/capacity. فایل acceptance باید fingerprint همین بسته و نتیجهٔ PASS هر gate را داشته باشد؛ دادهٔ مصنوعی جای ظرفیت نمایندهٔ تولید را نمی‌گیرد.
 
-۲. legacy-inventory --receipt OLD_INVENTORY.json، سپس legacy-freeze بدون --apply برای برنامهٔ دقیق. apply فقط پس از بررسی همین برنامه و receipt بدون تغییر اجرا می‌شود. دو Task شناخته‌شدهٔ قدیمی با XML و Action دقیق کنترل می‌شوند؛ supervisor و سپس history/ingest/analysis/web با token خود نصب متوقف می‌شوند. نسخهٔ ناشناخته یا token نامعتبر متوقف نمی‌شود و خطای صریح می‌دهد.
+۲. legacy-inventory --receipt OLD_INVENTORY.json، سپس legacy-freeze بدون --apply برای برنامهٔ دقیق. apply فقط پس از بررسی همین برنامه و تطبیق مالکیت/config/Action و tokenهای receipt اجرا می‌شود؛ رشد عادی شمار سطر یا زمان آخرین داده، تغییر مالکیت محسوب نمی‌شود. همهٔ نقش‌ها و دو Task شناخته‌شدهٔ قدیمی با XML و Action دقیق پیش از اولین تغییر کنترل می‌شوند؛ supervisor و سپس history/ingest/analysis/web با token خود نصب متوقف می‌شوند. journal پایدار، ادامه پس از توقف نیمه‌تمام را ثبت می‌کند. نسخهٔ ناشناخته یا token نامعتبر متوقف نمی‌شود و خطای صریح می‌دهد.
 
 ۳. archive-web روی پورت قبلی و با role SELECT راه می‌افتد. راه‌اندازی نمایش در freeze تأیید می‌شود. root و قالب‌ها و صفحه‌بندی قدیمی حفظ‌اند؛ برچسب آرشیو اضافه می‌شود، همهٔ POSTها رد می‌شوند و تاریخ پیش‌فرض incidents از آخرین دادهٔ ذخیره‌شده است. آمادگی آماری یا freshness قدیمی بازنویسی نمی‌شود.
 

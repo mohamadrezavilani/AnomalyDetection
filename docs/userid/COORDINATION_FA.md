@@ -143,13 +143,13 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - storage: migration 004 فقط UserID را توسعه می‌دهد؛ dirty_since_ns، projection_version و commit_observations را اضافه می‌کند. ACK با پنجره/مرجع مؤثر fence می‌شود؛ epoch سراسری تشخیصی است. تغییر certificate دریافت، حتی بدون تغییر Behavior منطقی، همان پنجره را برای تازه‌سازی پوشش dirty می‌کند. snapshot تحت سقف صفحه/ردیف/بایت و entityهای مرجع با یک query خوانده می‌شوند. hash محتوای مراجع پیش از قفل و hash DB زیر قفل تطبیق می‌یابد؛ SQL 001 تا 003 ثابت است.
 - مشاهده: receipt پس از commit جدا ثبت می‌شود؛ نبود آن، latency نامعلوم است. p95 فقط از جفت receipt همان پنجره و source revision و حداکثر ۱۰۰۰ جفت اخیر ساخته می‌شود. زمان heartbeat یا تحلیلِ قبل از commit به‌جای ACK استفاده نمی‌شود. شکست telemetry، ACK موفق قبلی را به شکست محصول تبدیل نمی‌کند.
 - runtime: history کامل‌شدن پیمایش را از correction/replay/discard/unknown جدا می‌کند. freeze پیش از mutation همهٔ مالکیت‌ها را بررسی می‌کند و journal پایدار دارد؛ resume Writer قدیمی را روشن نمی‌کند. رشد دادهٔ طبیعی inventory مالکیت را باطل نمی‌کند.
-- سازگاری: prepare/migrate جدید و rebuild صریح projection پس از بررسی نصب لازم است؛ HTTP دادهٔ projection نسخهٔ ۱ را آماده نشان نمی‌دهد. نصب جدید و همهٔ عملیات تولید هنوز اجرا نشده‌اند. Compact و manifest قدیمی ثابت‌اند. دفتر روش‌ها، شواهد مصنوعی و حدود NOT_RUN در مرجع ۱٫۱۱ ثبت می‌شوند.
+- سازگاری: prepare/migrate جدید و rebuild صریح projection پس از بررسی نصب لازم است؛ HTTP دادهٔ projection نسخهٔ ۱ را آماده نشان نمی‌دهد. نصب جدید و همهٔ عملیات تولید هنوز اجرا نشده‌اند. Compact و manifest قدیمی ثابت‌اند. دفتر روش‌ها، شواهد مصنوعی و حدود NOT_RUN در مرجع ۱٫۱۱ ثبت شدند؛ بازبینی نهایی مستندات و رسیدهای قطعی پس از ادغام PR 99 در [مرجع ۱٫۱۲](MASTER_PLAN_FA.md) است. این بازبینی قرارداد یا runtime را تغییر نمی‌دهد.
 
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.11"
+document_version: "1.12"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha
