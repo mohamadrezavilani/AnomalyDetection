@@ -24,7 +24,7 @@ def rolling_targets(end_ns,lookup,method,dimension,policy):
     ends.update(int(e[0])+1 for e in events)
     values=Counter();heap=[];left=right=op_left=op_right=0
     counts=empty_counts();best=0;winning=None;span=None;rank=None
-    begin=end_ns-FIVE;finish=end_ns;selected_counts=None
+    begin=end_ns-FIVE;finish=end_ns;selected_counts=None;incomplete_peak=0
     def change(token,delta):
         values[token]+=delta
         if not values[token]:del values[token]
@@ -49,6 +49,7 @@ def rolling_targets(end_ns,lookup,method,dimension,policy):
             token=heap[0][1]
         value=values[token] if token is not None else len(values)
         covered=counts['target_inputs']>=policy.coverage*counts['requests']
+        if not covered:incomplete_peak=max(incomplete_peak,value)
         candidate=(covered,value,counts['target_inputs']/max(1,counts['requests']),counts['target_inputs'],end)
         if rank is None or candidate>rank:
             rank=candidate;best=value;winning=token;span=(left,right)
@@ -60,7 +61,7 @@ def rolling_targets(end_ns,lookup,method,dimension,policy):
     if winning is None:proof=representative(proof,lambda e:e[1])
     return dict(value=best,samples=samples,total=counts['requests'],eligible=counts['target_inputs'],subject_token=winning,
         covered=not counts['requests'] or counts['target_inputs']>=policy.coverage*counts['requests'],
-        search_covered=not total or samples>=policy.coverage*total,
+        search_covered=not total or samples>=policy.coverage*total,incomplete_peak=incomplete_peak,
         operation_counts=counts,start_ns=str(begin),end_ns=str(finish),
         witnesses=[dict(behavior_key=e[2],behavior_revision=e[3]) for e in proof[:64]])
 

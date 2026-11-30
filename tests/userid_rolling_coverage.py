@@ -75,6 +75,27 @@ class RollingCoverageOracles(unittest.TestCase):
             result=self.check(operations,method)
             self.assertFalse(result['covered']);self.assertFalse(result['search_covered'])
 
+    def test_supported_normal_does_not_hide_a_higher_incomplete_peak(self):
+        from .userid_analysis_fixtures import behavior,reference,work,history
+        from .userid_storage_fixtures import T
+        from userid_product.analysis.engine import evaluate
+        for method in ('target_diversity','repeated_target'):
+            at=T+12*FIVE;rows={at:[],at+FIVE:[]}
+            for n,(second,token) in enumerate(uncertain_peak(method)):
+                start=at+(second//300)*FIVE
+                body=behavior(500000+n,start=start,offset=(second%300)*SECOND,target=token or 'unknown')
+                if token is None:
+                    body['features']['input']['eligibility']['targets']=False
+                    body['features']['input']['data'].pop('inquiry_subjects_v1')
+                rows[start].append(body)
+            refs=history(actors=1,requests=1)+[reference(rows[at],start=at)]
+            seen=[];evaluate(work(rows[at+FIVE],start=at+FIVE,refs=refs),observe=seen.append)
+            decision=next(d for d in seen if d['method']==method and d['details']['horizon_windows']==2)
+            self.assertLess(decision['observed'],decision['threshold'])
+            self.assertEqual(decision['status'],'INSUFFICIENT_DATA')
+            self.assertEqual(decision['reason_code'],'ROLLING_SEARCH_COVERAGE_UNAVAILABLE')
+            self.assertIn('ROLLING_SEARCH_INPUTS_INCOMPLETE',decision['details']['limitations'])
+
     def test_historical_reducer_and_full_reader_fit_the_same_supported_peak(self):
         from dataclasses import replace
         from .userid_analysis_fixtures import behavior,reference,work
@@ -121,3 +142,14 @@ class RollingCoverageOracles(unittest.TestCase):
             self.assertEqual(metric['center'],10)
             self.assertEqual(decision['details']['baseline_median'],metric['center'])
             self.assertEqual(decision['threshold'],metric['threshold'])
+
+
+def uncertain_peak(method):
+    """90% global coverage, but the larger local peak is below 90%."""
+    diverse=method=='target_diversity'
+    return ([(s,None) for s in (11,12,13)]+
+        [(150+n,str(n) if diverse else 'same') for n in range(5)]+
+        [(301+n,str(5+n) if diverse else 'same') for n in range(2)]+
+        [(500,'6' if diverse else 'other')]+
+        [(s,'0' if diverse else 'early-'+str(s%3)) for s in range(1,11)]+
+        [(s,'6' if diverse else 'late-'+str(s%3)) for s in range(590,599)])

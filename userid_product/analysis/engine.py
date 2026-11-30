@@ -138,7 +138,8 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
             coverage_total=operations['requests'];coverage_eligible=operations['target_inputs']
             if status in ('NORMAL','ANOMALY') and (not coverage_total or coverage_eligible<policy.coverage*coverage_total):
                 status='INSUFFICIENT_DATA';reason='CURRENT_FEATURE_COVERAGE_UNAVAILABLE'
-        if signal and status=='NORMAL' and not signal['search_covered']:
+        incomplete_peak=bool(signal and signal.get('incomplete_peak',0)>signal['value'])
+        if signal and status=='NORMAL' and (not signal['search_covered'] or incomplete_peak):
             status='INSUFFICIENT_DATA';reason='ROLLING_SEARCH_COVERAGE_UNAVAILABLE'
         counts=current.manifest["counts"]
         total=sum(counts.get(k,0) for k in ("COMPLETE","PENDING","CONFLICT","EXPIRED"))
@@ -173,7 +174,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         if signal:
             value["details"].update(signal_start_ns=signal["start_ns"],signal_end_ns=signal["end_ns"])
             if signal["subject_token"]:value["details"]["subject_token"]=signal["subject_token"]
-            if not signal['search_covered']:value['details']['limitations'].append('ROLLING_SEARCH_INPUTS_INCOMPLETE')
+            if not signal['search_covered'] or incomplete_peak:value['details']['limitations'].append('ROLLING_SEARCH_INPUTS_INCOMPLETE')
         from userid_product.evidence import applicability
         candidates=current.evidence.get(entity_id(row["kind"],row["key"]),[])
         if method=="service_population":

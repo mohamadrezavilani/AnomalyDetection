@@ -10,6 +10,28 @@ from .userid_recheck_scenarios import inquiry,DIMENSION
 
 
 class Recheck9058Oracles:
+    def test_recheck_9058_supported_normal_cannot_hide_a_higher_incomplete_peak(self):
+        from .userid_rolling_coverage import uncertain_peak
+        for w in range(12):
+            at=T+w*FIVE;self.publish(self.rows(1,start=at,first=100+w),start=at)
+            run_one(self.repo,self.scope,self.policy)
+        for index,method in enumerate(('target_diversity','repeated_target')):
+            at=T+(12+index*2)*FIVE;previous=[];current=[]
+            for n,(second,token) in enumerate(uncertain_peak(method)):
+                (previous if second<300 else current).extend(inquiry(950000+index*100+n,at+second*10**9,token))
+            self.publish(previous,start=at);run_one(self.repo,self.scope,self.policy)
+            self.publish(current,start=at+FIVE)
+            seen=[];full=[];snapshot=self.recheck_work(at+FIVE)
+            result=evaluate(snapshot,self.policy,observe=seen.append)
+            evaluate(self.snapshot(at+FIVE),self.policy,observe=full.append)
+            pick=lambda values:next(d for d in values if d['method']==method and d['dimension']==DIMENSION and d['details']['horizon_windows']==2)
+            decision=pick(seen)
+            self.assertEqual(decision['status'],'INSUFFICIENT_DATA')
+            self.assertEqual(decision['reason_code'],'ROLLING_SEARCH_COVERAGE_UNAVAILABLE')
+            self.assertEqual(decision['threshold'],pick(full)['threshold'])
+            self.assertEqual(decision['status'],pick(full)['status'])
+            self.repo.commit_analysis(snapshot,result.summary,result.findings,entities=result.entities)
+
     def test_recheck_9058_network_density_commits_ordinary_and_recurring_ip(self):
         from tools.qualify_userid_network import qualify
         report=qualify(self.config)
