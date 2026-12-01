@@ -16,6 +16,23 @@ from .userid_storage_fixtures import T,hit,FIVE
 
 
 class NativeWeb(WebFixture,unittest.TestCase):
+    def test_status_separates_first_and_current_ack_and_shows_missing_current_receipt(self):
+        self.publish(self.rows(1),start=T);run_one(self.repo,self.scope)
+        self.repo.request_reanalysis(self.scope,str(T));run_one(self.repo,self.scope)
+        self.db.conn.execute("""UPDATE userid.commit_observations a SET observed_at_ns=p.observed_at_ns+
+            CASE a.analysis_revision WHEN 1 THEN 200000000 ELSE 1600000000 END
+            FROM userid.commit_observations p WHERE a.source_scope=%s AND a.kind='ANALYSIS'
+            AND p.source_scope=a.source_scope AND p.start_ns=a.start_ns AND p.window_revision=a.window_revision AND p.kind='PUBLICATION'""",(self.scope,))
+        reply=self.client.get('/api/v1/status');self.assertEqual(reply.status_code,200)
+        body=reply.get_json();validate_reply(body);timing=body['data']['telemetry']
+        self.assertEqual(timing['first_analysis']['p95_seconds'],.2);self.assertEqual(timing['current_analysis']['p95_seconds'],1.6)
+        self.assertEqual(timing['latest_analysis']['analysis_revision'],2)
+        self.db.conn.execute("DELETE FROM userid.commit_observations WHERE source_scope=%s AND kind='ANALYSIS' AND analysis_revision=2",(self.scope,))
+        body=self.client.get('/api/v1/status').get_json();validate_reply(body);timing=body['data']['telemetry']
+        self.assertIsNone(timing['p95_seconds']);self.assertIsNone(timing['latest_analysis']['seconds'])
+        self.assertEqual(timing['first_analysis']['samples'],1);self.assertEqual(timing['current_analysis']['unmeasured_windows'],1)
+        self.assertIn('اندازه‌گیری نشده',self.client.get('/readiness').get_data(as_text=True))
+
     def test_parallel_same_submission_commits_once(self):
         from concurrent.futures import ThreadPoolExecutor
         self.seed();payload=self.payload()

@@ -230,17 +230,11 @@ def exercise(config, windows, *, max_seconds=1800):
         measured=profile(repo,SCOPE)
         if not measured['all_analyses_current'] or measured['measured_windows']!=len(windows):
             raise RuntimeError('CURRENT_ANALYSIS_COVERAGE_NOT_PROVED')
-        pairs=db.conn.execute('''SELECT w.start_ns,w.revision,
-            (a.observed_at_ns-p.observed_at_ns)/1e9 AS seconds
-            FROM userid.windows w
-            JOIN userid.commit_observations p ON p.source_scope=w.source_scope AND p.start_ns=w.start_ns
-                AND p.window_revision=w.revision AND p.kind='PUBLICATION'
-            JOIN LATERAL (SELECT observed_at_ns FROM userid.commit_observations a
-                WHERE a.source_scope=w.source_scope AND a.start_ns=w.start_ns AND a.window_revision=w.revision
-                AND a.kind='ANALYSIS' AND a.observed_at_ns>=p.observed_at_ns ORDER BY a.observed_at_ns LIMIT 1) a ON true
-            WHERE w.source_scope=%s ORDER BY w.start_ns''',(SCOPE,)).fetchall()
+        from userid_product.storage.timing import timing_query,timing_summary
+        pairs=db.conn.execute(*timing_query(SCOPE,limit=len(windows))).fetchall()
+        timing=timing_summary(pairs)
         if len(pairs)!=len(windows) or repo.select_work(SCOPE) is not None:
-            raise RuntimeError('DURABLE_ACK_AND_QUEUE_PROGRESS_NOT_PROVED')
+            raise RuntimeError('QUEUE_PROGRESS_NOT_PROVED')
         count=lambda table:db.conn.execute(f'SELECT count(*) AS n FROM userid.{table} WHERE source_scope=%s',(SCOPE,)).fetchone()['n']
         source_records=sum(w['count'] for w in windows)
         if count('source_documents')!=source_records:raise RuntimeError('SOURCE_DOCUMENT_COUNT_MISMATCH')
@@ -251,15 +245,16 @@ def exercise(config, windows, *, max_seconds=1800):
         web_metrics={path:dict(requests=len(rows),errors=sum(r['status']!=200 or r['error'] is not None for r in rows),
             p95_seconds=percentile([r['seconds'] for r in rows]),max_seconds=max(r['seconds'] for r in rows)) for path,rows in grouped.items()}
         if not http or any(row['errors'] for row in web_metrics.values()):raise RuntimeError('CONCURRENT_HTTP_REQUEST_FAILED')
-        latencies=[float(row['seconds']) for row in pairs]
-        if percentile(latencies)>=300:raise RuntimeError('SHORT_REPLAY_ACK_P95_EXCEEDED')
+        current=timing['current_analysis'];first=timing['first_analysis']
+        gate='UNMEASURED' if current['unmeasured_windows'] else 'PASS' if current['p95_seconds']<300 else 'FAIL'
         findings=count('findings')
-        return dict(status='OFFLINE_CONCURRENT_REPLAY_VERIFIED',elapsed_seconds=elapsed,source_windows=len(windows),
+        return dict(status='OFFLINE_CONCURRENT_REPLAY_VERIFIED' if gate=='PASS' else 'OFFLINE_CONCURRENT_TIMING_UNQUALIFIED',elapsed_seconds=elapsed,source_windows=len(windows),
             source_minutes=len(windows)*5,source_records=source_records,logical_requests=count('requests'),findings=findings,
             source='Complete private capture files; production source not contacted',
             ingest_analysis_web_processes=True,waitress_threads=4,http_clients=2,http=web_metrics,
-            publication_to_analysis_commit=dict(samples=len(pairs),p95_seconds=percentile(latencies),max_seconds=max(latencies),
-                per_window=[dict(start_ns=str(r['start_ns']),revision=r['revision'],seconds=float(r['seconds'])) for r in pairs]),
+            timing_version='userid-analysis-latency-2',current_latency_gate=gate,
+            publication_to_analysis_commit=dict(current,per_window=[dict(start_ns=str(r['start_ns']),revision=r['revision'],analysis_revision=r['analysis_revision'],seconds=float(r['seconds']) if r['seconds'] is not None else None) for r in pairs]),
+            publication_to_first_analysis_commit=dict(first,per_window=[dict(start_ns=str(r['start_ns']),revision=r['revision'],analysis_revision=r['first_analysis_revision'],seconds=float(r['first_seconds']) if r['first_seconds'] is not None else None) for r in pairs]),
             pending_queue=dict(peak_windows=max((r['windows'] for r in pending),default=0),final_windows=0,samples=len(pending)),
             process_rss_peak_bytes=dict(peaks),throughput_windows_per_hour=len(windows)*3600/elapsed,
             receipts=receipts,profile=measured,case_detail_load_measured=False,
@@ -311,6 +306,7 @@ def main(argv=None):
             real_28_day_capacity='NOT_RUN',labelled_accuracy='NOT_RUN',eight_hour_pilot='NOT_RUN',production_modified=False)
         args.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');success=True
         print(json.dumps({k:report[k] for k in ('status','elapsed_seconds','source_windows','source_records','logical_requests','http','publication_to_analysis_commit','pending_queue','process_rss_peak_bytes')}),flush=True)
+        if report['current_latency_gate']!='PASS':raise SystemExit(2)
     finally:
         if server and server.poll() is None:
             os.killpg(server.pid,signal.SIGTERM)

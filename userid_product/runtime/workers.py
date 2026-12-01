@@ -2,6 +2,7 @@
 import re
 import threading
 import time
+from psycopg.errors import LockNotAvailable
 
 from compact_behavior.source import retryable_source_failure
 from userid_product.source import ElasticWindow, FIVE
@@ -31,8 +32,13 @@ def capture(cfg, repository, start, *, history=False, reader_factory=ElasticWind
     certificate, batch = extract_window(reader, cfg.scope, str(time.time_ns()))
     if stopped():
         raise RuntimeErrorCode("CAPTURE_STOPPED_BEFORE_PUBLICATION")
-    return repository.publish(certificate, batch, expected_publication_epoch=before["publication_epoch"],
-                              history=history)
+    try:
+        return repository.publish(certificate, batch, expected_publication_epoch=before["publication_epoch"],
+                                  history=history)
+    except LockNotAvailable:
+        # Publication rolled back after a successful source read. This is not
+        # an Elasticsearch failure, nor a committed window or local ACK.
+        return dict(status="WAITING_FOR_SOURCE_LOCK",window_start_ns=str(start))
 
 
 def ingest_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda: False, now_ns=None):
@@ -58,6 +64,10 @@ def ingest_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda
     job["attempts"] += 1
     save(path, state)  # A crash counts as an attempt, not a free infinite retry.
     receipt = capture(cfg, repository, at, reader_factory=reader_factory, stopped=stopped)
+    if receipt['status']=='WAITING_FOR_SOURCE_LOCK':
+        job['attempts']-=1
+        save(path,state)
+        return dict(receipt,recheck=not job['fresh'])
     state["jobs"].pop(0)
     save(path, state)
     return dict(receipt, window_start_ns=str(at), recheck=not job["fresh"])
@@ -92,6 +102,10 @@ def history_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambd
     save(path, state)
     at = int(state["next_ns"])
     receipt = capture(cfg, repository, at, history=True, reader_factory=reader_factory, stopped=stopped)
+    if receipt['status']=='WAITING_FOR_SOURCE_LOCK':
+        state['attempts']-=1
+        save(path,state)
+        return receipt
     category={"PUBLISHED":"published","REPLAY_UNCHANGED":"unchanged","LATE_WINDOW_DISCARDED":"discarded"}.get(receipt["status"])
     if category is None:raise RuntimeErrorCode("HISTORY_RECEIPT_UNRECOGNIZED")
     counts=state.setdefault("counts",dict(published=0,corrected=0,unchanged=0,discarded=0,discarded_requests=0,processed=0))

@@ -717,6 +717,186 @@
                     "null"
                   ],
                   "pattern": "^[0-9]+$"
+                },
+                "first_analysis": {
+                  "type": "object",
+                  "properties": {
+                    "total_windows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unmeasured_windows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "p95_seconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "max_seconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "last_ack_ns": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]+$"
+                    },
+                    "measurement_status": {
+                      "enum": [
+                        "NO_WINDOWS",
+                        "MEASURED",
+                        "PARTIAL",
+                        "UNMEASURED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "total_windows",
+                    "samples",
+                    "unmeasured_windows",
+                    "p95_seconds",
+                    "max_seconds",
+                    "last_ack_ns",
+                    "measurement_status"
+                  ],
+                  "additionalProperties": false
+                },
+                "current_analysis": {
+                  "type": "object",
+                  "properties": {
+                    "total_windows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "samples": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unmeasured_windows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "p95_seconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "max_seconds": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "last_ack_ns": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9]+$"
+                    },
+                    "measurement_status": {
+                      "enum": [
+                        "NO_WINDOWS",
+                        "MEASURED",
+                        "PARTIAL",
+                        "UNMEASURED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "total_windows",
+                    "samples",
+                    "unmeasured_windows",
+                    "p95_seconds",
+                    "max_seconds",
+                    "last_ack_ns",
+                    "measurement_status"
+                  ],
+                  "additionalProperties": false
+                },
+                "latest_analysis": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "window_start_ns": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[0-9]+$"
+                        },
+                        "source_revision": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "analysis_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "first_analysis_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1
+                        },
+                        "first_seconds": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "seconds": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0
+                        },
+                        "observed_ack_ns": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[0-9]+$"
+                        }
+                      },
+                      "required": [
+                        "window_start_ns",
+                        "source_revision",
+                        "analysis_revision",
+                        "first_analysis_revision",
+                        "first_seconds",
+                        "seconds",
+                        "observed_ack_ns"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [

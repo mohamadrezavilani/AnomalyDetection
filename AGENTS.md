@@ -7,7 +7,7 @@ censoring lowering the fitted baseline and stale actor membership in the
 offline profiler. The owner authorizes CR-012 repairs, original evaluator
 reproductions, full/projected fit parity, current-only population tests and
 preparation of real accuracy candidates through bounded read-only exports.
-The owner subsequently assigned completion of remaining offline WP06 work before final review. CR-013 adds concurrent capture/analysis/HTTP qualification and a reproduced source-lock timeout repair. Read MASTER_PLAN_FA 1.17 and CR-012/CR-013. Keep real
+The owner subsequently assigned completion of remaining offline WP06 work before final review. CR-013 adds concurrent capture/analysis/HTTP qualification and a reproduced source-lock timeout repair. The independent recheck of 278305a accepted the detector/profile/AD waiting repairs, and assigns CR-014: automatic ingest/history publication-lock recovery without consuming source attempts, plus first/current analysis-revision timing and missing-receipt coverage. Read MASTER_PLAN_FA 1.18 and CR-014. Keep real
 capacity, labelled accuracy, eight-hour pilot and production operations separate
 from synthetic/CI evidence. The existing presentation site and its temporary
 local timeout adjustment are outside this branch; preserve legacy repository bytes.

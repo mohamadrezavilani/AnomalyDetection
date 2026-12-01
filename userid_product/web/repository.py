@@ -114,15 +114,9 @@ class Reader:
              WHERE w.source_scope=%s AND (w.dirty_version>w.acked_version OR a.model_version IS DISTINCT FROM %s)
              ORDER BY w.start_ns LIMIT 500001) q""",(self.scope,self.config.model_version))
         data["queue"]=dict(windows=pending["windows"],oldest_window_ns=str(pending["oldest_ns"]) if pending["oldest_ns"] is not None else None,wait_seconds=max(0.,(time.time_ns()-pending["waiting_since_ns"])/1e9) if pending["waiting_since_ns"] else None)
-        timing=self.one("""WITH pairs AS (SELECT a.start_ns,a.analysis_revision,a.observed_at_ns,
-            (a.observed_at_ns-p.observed_at_ns)/1e9 AS seconds FROM userid.commit_observations a
-            JOIN userid.commit_observations p ON p.source_scope=a.source_scope AND p.start_ns=a.start_ns
-            AND p.window_revision=a.window_revision AND p.kind='PUBLICATION'
-            WHERE a.source_scope=%s AND a.kind='ANALYSIS' AND a.observed_at_ns>=p.observed_at_ns
-            ORDER BY a.observed_at_ns DESC LIMIT 1000)
-            SELECT count(*) AS samples,percentile_cont(.95) WITHIN GROUP(ORDER BY seconds) AS p95_seconds,
-            (SELECT max(observed_at_ns) FROM userid.commit_observations WHERE source_scope=%s AND kind='ANALYSIS') AS last_ack_ns FROM pairs""",(self.scope,self.scope))
-        data["telemetry"]=dict(samples=timing["samples"],p95_seconds=timing["p95_seconds"],last_ack_ns=str(timing["last_ack_ns"]) if timing["last_ack_ns"] else None)
+        from userid_product.storage.timing import timing_query,timing_summary
+        data['telemetry']=timing_summary(self.many(*timing_query(self.scope,
+            model_version=self.config.model_version,summary_version=self.config.summary_version)))
         return self.envelope("status",data)
 
     def cases(self,filters,cursor=None):

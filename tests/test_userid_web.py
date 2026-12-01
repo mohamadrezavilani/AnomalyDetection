@@ -110,3 +110,14 @@ class HTTPBoundary(unittest.TestCase):
             with self.assertRaises(ContractViolation):validate_reply(value)
         value=deepcopy(samples["witnesses"]);value["data"]["items"][0]["pinned_revision"]+=1
         with self.assertRaises(ContractViolation):validate_reply(value)
+
+    def test_timing_extension_keeps_legacy_status_valid_and_requires_complete_new_metrics(self):
+        value=json.loads((HTTP_ROOT/'examples.json').read_text(encoding='utf-8'))['status']
+        validate_reply(value)
+        legacy=deepcopy(value)
+        for key in ('first_analysis','current_analysis','latest_analysis'):legacy['data']['telemetry'].pop(key)
+        validate_reply(legacy)
+        broken=deepcopy(value);broken['data']['telemetry']['current_analysis']['samples']=-1
+        with self.assertRaises(ContractViolation):validate_reply(broken)
+        broken=deepcopy(value);broken['data']['telemetry']['current_analysis'].pop('unmeasured_windows')
+        with self.assertRaises(ContractViolation):validate_reply(broken)

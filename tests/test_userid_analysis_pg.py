@@ -38,6 +38,58 @@ class NativeAnalysis(RecheckBf170Oracles,Recheck9058Oracles,RecheckOracles,unitt
 
     def tearDown(self):self.db.close()
 
+    def test_timing_pairs_pin_current_analysis_and_never_fill_missing_receipts(self):
+        from userid_product.storage.timing import timing_query,timing_summary
+        self.publish(self.rows(1),start=T)
+        self.assertEqual(run_one(self.repo,self.scope)['status'],'ANALYSIS_COMMITTED')
+        self.repo.request_reanalysis(self.scope,str(T))
+        self.assertEqual(run_one(self.repo,self.scope)['status'],'ANALYSIS_COMMITTED')
+        self.db.conn.execute("""UPDATE userid.commit_observations a SET observed_at_ns=p.observed_at_ns+
+            CASE a.analysis_revision WHEN 1 THEN 200000000 ELSE 1600000000 END
+            FROM userid.commit_observations p WHERE a.source_scope=%s AND a.kind='ANALYSIS'
+            AND p.source_scope=a.source_scope AND p.start_ns=a.start_ns AND p.window_revision=a.window_revision AND p.kind='PUBLICATION'""",(self.scope,))
+        rows=self.db.conn.execute(*timing_query(self.scope)).fetchall();timing=timing_summary(rows)
+        self.assertEqual(rows[0]['analysis_revision'],2)
+        self.assertAlmostEqual(timing['first_analysis']['p95_seconds'],.2)
+        self.assertAlmostEqual(timing['current_analysis']['p95_seconds'],1.6)
+        other=Database(self.config,expected_database=self.config['dbname'],instance_id='wp02-native-test',lock_ms=100)
+        self.addCleanup(other.close);self.repo.request_reanalysis(self.scope,str(T))
+        with self.repo.transaction():
+            self.db.conn.execute('LOCK TABLE userid.commit_observations IN ACCESS EXCLUSIVE MODE')
+            receipt=run_one(Repository(other),self.scope)
+        self.assertEqual(receipt['status'],'ANALYSIS_COMMITTED');self.assertIsNone(receipt['committed_at_ns'])
+        self.assertIsNone(self.repo.select_work(self.scope))
+        rows=self.db.conn.execute(*timing_query(self.scope)).fetchall();timing=timing_summary(rows)
+        self.assertEqual(rows[0]['analysis_revision'],3);self.assertIsNone(rows[0]['seconds'])
+        self.assertEqual(timing['current_analysis']['measurement_status'],'UNMEASURED')
+        self.assertEqual((timing['current_analysis']['samples'],timing['current_analysis']['unmeasured_windows']),(0,1))
+        self.assertIsNone(timing['p95_seconds']);self.assertAlmostEqual(timing['first_analysis']['p95_seconds'],.2)
+        self.db.conn.execute("DELETE FROM userid.commit_observations WHERE source_scope=%s AND kind='ANALYSIS' AND analysis_revision=1",(self.scope,))
+        timing=timing_summary(self.db.conn.execute(*timing_query(self.scope)).fetchall())
+        self.assertIsNone(timing['first_analysis']['p95_seconds'])
+        self.assertEqual(timing['first_analysis']['unmeasured_windows'],1)
+
+    def test_timing_current_revision_is_unmeasured_while_reanalysis_is_pending(self):
+        from userid_product.storage.timing import timing_query,timing_summary
+        self.publish(self.rows(1),start=T);run_one(self.repo,self.scope)
+        self.repo.request_reanalysis(self.scope,str(T))
+        timing=timing_summary(self.db.conn.execute(*timing_query(self.scope)).fetchall())
+        self.assertEqual(timing['first_analysis']['samples'],1)
+        self.assertEqual(timing['current_analysis']['samples'],0)
+        self.assertIsNone(timing['latest_analysis']['seconds'])
+
+    def test_timing_does_not_reuse_receipts_from_an_older_input_revision(self):
+        from userid_product.storage.timing import timing_query,timing_summary
+        self.publish(self.rows(1),start=T);run_one(self.repo,self.scope)
+        self.publish(self.rows(2),start=T)
+        rows=self.db.conn.execute(*timing_query(self.scope)).fetchall()
+        self.assertEqual(rows[0]['revision'],2);self.assertIsNone(rows[0]['seconds']);self.assertIsNone(rows[0]['first_seconds'])
+        run_one(self.repo,self.scope)
+        rows=self.db.conn.execute(*timing_query(self.scope)).fetchall()
+        self.assertEqual(rows[0]['first_analysis_revision'],rows[0]['analysis_revision'])
+        self.assertEqual(rows[0]['first_seconds'],rows[0]['seconds'])
+        self.assertEqual(timing_summary(rows)['current_analysis']['measurement_status'],'MEASURED')
+
     def test_analysis_waits_for_publication_lock_without_ack_and_continues(self):
         self.publish(self.rows(2),start=T)
         blocked=Database(self.config,expected_database=self.config['dbname'],instance_id='wp02-native-test',lock_ms=100)

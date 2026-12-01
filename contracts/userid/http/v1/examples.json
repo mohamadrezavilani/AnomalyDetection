@@ -7,7 +7,31 @@
       "source_epoch": 1,
       "read_epoch": "1",
       "expected_model_version": "userid-ad-1",
-      "latest": null
+      "latest": null,
+      "telemetry": {
+        "samples": 0,
+        "p95_seconds": null,
+        "last_ack_ns": null,
+        "first_analysis": {
+          "total_windows": 0,
+          "samples": 0,
+          "unmeasured_windows": 0,
+          "p95_seconds": null,
+          "max_seconds": null,
+          "last_ack_ns": null,
+          "measurement_status": "NO_WINDOWS"
+        },
+        "current_analysis": {
+          "total_windows": 0,
+          "samples": 0,
+          "unmeasured_windows": 0,
+          "p95_seconds": null,
+          "max_seconds": null,
+          "last_ack_ns": null,
+          "measurement_status": "NO_WINDOWS"
+        },
+        "latest_analysis": null
+      }
     },
     "next_cursor": null
   },
