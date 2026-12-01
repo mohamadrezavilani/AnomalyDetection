@@ -7,7 +7,7 @@ censoring lowering the fitted baseline and stale actor membership in the
 offline profiler. The owner authorizes CR-012 repairs, original evaluator
 reproductions, full/projected fit parity, current-only population tests and
 preparation of real accuracy candidates through bounded read-only exports.
-Read MASTER_PLAN_FA 1.16 and CR-012. Keep real
+The owner subsequently assigned completion of remaining offline WP06 work before final review. CR-013 adds concurrent capture/analysis/HTTP qualification and a reproduced source-lock timeout repair. Read MASTER_PLAN_FA 1.17 and CR-012/CR-013. Keep real
 capacity, labelled accuracy, eight-hour pilot and production operations separate
 from synthetic/CI evidence. The existing presentation site and its temporary
 local timeout adjustment are outside this branch; preserve legacy repository bytes.
@@ -15,7 +15,7 @@ local timeout adjustment are outside this branch; preserve legacy repository byt
 - Implement and test in an independent branch; publish and merge after passing
   CI under the existing owner authorization. Keep the schema, validator, synthetic
   examples and producer/consumer changes together. Preserve legacy runtime bytes.
-- WP06 is not automatically assigned. Actual server cutover follows a concrete,
+- WP06 offline qualification is assigned; real-data, labels and eight-hour pilot gates remain evidence-bound. Actual server cutover follows a concrete,
   reviewed inventory/plan and the existing native/browser/recovery/capacity/restore
   gate below. Build and verify operational commands before asking for that
   final decision. No production operation has been executed by this assignment.

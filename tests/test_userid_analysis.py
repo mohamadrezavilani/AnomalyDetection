@@ -25,6 +25,21 @@ class DetectorOracles(unittest.TestCase):
         cls.refs=history()
         cls.target=T+12*FIVE
 
+    def test_source_lock_timeout_is_a_waiting_receipt(self):
+        from unittest.mock import Mock
+        from psycopg.errors import LockNotAvailable
+        from userid_product.analysis.runner import run_one
+        repository=Mock();repository.select_work.side_effect=LockNotAvailable('synthetic contention')
+        self.assertEqual(run_one(repository,SCOPE),{'status':'WAITING_FOR_SOURCE_LOCK'})
+        repository.commit_analysis.assert_not_called()
+
+    def test_other_database_failures_are_not_hidden_as_lock_waiting(self):
+        from unittest.mock import Mock
+        from psycopg.errors import QueryCanceled
+        from userid_product.analysis.runner import run_one
+        repository=Mock();repository.select_work.side_effect=QueryCanceled('synthetic statement timeout')
+        with self.assertRaises(QueryCanceled):run_one(repository,SCOPE)
+
     def run_case(self,bodies,refs=None,*,start=None,policy=Policy()):
         decisions=[]
         batch=evaluate(work(bodies,start=self.target if start is None else start,refs=self.refs if refs is None else refs,policy=policy),policy,observe=decisions.append)
