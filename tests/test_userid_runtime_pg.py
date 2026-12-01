@@ -126,6 +126,21 @@ class NativeRuntime(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "OWNER_MISMATCH"):
             prepare(other, apply=True)
 
+    def test_actual_analysis_process_survives_publication_lock_timeout(self):
+        self.cfg=configuration(self.folder/'contention',self.connection,scope=self.scope+':contention',roles=['analysis'])
+        cfg=self.cfg;self.scope=cfg.scope;prepare(cfg,apply=True)
+        ingest_step(cfg,self.repo,reader_factory=Source,now_ns=T+FIVE+60_000_000_000)
+        with self.repo.transaction():
+            self.repo._lock(self.scope)
+            start(cfg)
+            waiting=wait(lambda: (status(cfg).get('analysis') or {}).get('last_result',{}).get('status')=='WAITING_FOR_SOURCE_LOCK',18)
+            observed=status(cfg)['analysis'];pid=observed['pid']
+            self.assertTrue(waiting);self.assertTrue(observed['running'])
+            self.assertIsNotNone(self.repo.select_work(self.scope))
+        wait(lambda:self.repo.select_work(self.scope) is None,20)
+        self.assertEqual(status(cfg)['analysis']['pid'],pid)
+        self.assertTrue(status(cfg)['analysis']['running'])
+
     def test_finite_overlap_and_no_polling_of_caught_up_windows(self):
         receipts = []
         for _ in range(20):

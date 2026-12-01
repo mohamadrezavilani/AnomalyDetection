@@ -6,6 +6,16 @@ import time
 
 
 def run_one(repository,source_scope,policy=Policy(),*,fault=None):
+    from psycopg.errors import LockNotAvailable
+    try:
+        return _run_one(repository,source_scope,policy,fault=fault)
+    except LockNotAvailable:
+        # A concurrent publication owns the source lock. The transaction has
+        # rolled back; leave the window pending and let the worker wait/retry.
+        return dict(status="WAITING_FOR_SOURCE_LOCK")
+
+
+def _run_one(repository,source_scope,policy,*,fault=None):
     selected=repository.select_work(source_scope,model_version=policy.model_version,summary_version=SUMMARY_VERSION)
     if selected is None:return dict(status="IDLE")
     started=time.perf_counter()

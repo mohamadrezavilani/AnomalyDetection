@@ -38,6 +38,20 @@ class NativeAnalysis(RecheckBf170Oracles,Recheck9058Oracles,RecheckOracles,unitt
 
     def tearDown(self):self.db.close()
 
+    def test_analysis_waits_for_publication_lock_without_ack_and_continues(self):
+        self.publish(self.rows(2),start=T)
+        blocked=Database(self.config,expected_database=self.config['dbname'],instance_id='wp02-native-test',lock_ms=100)
+        self.addCleanup(blocked.close)
+        with self.repo.transaction():
+            self.repo._lock(self.scope)
+            self.assertEqual(run_one(Repository(blocked),self.scope),{'status':'WAITING_FOR_SOURCE_LOCK'})
+            self.assertIsNotNone(self.repo.select_work(self.scope))
+            self.assertEqual(self.db.conn.execute('SELECT count(*) AS n FROM userid.analysis_windows WHERE source_scope=%s',(self.scope,)).fetchone()['n'],0)
+        self.assertEqual(run_one(Repository(blocked),self.scope)['status'],'ANALYSIS_COMMITTED')
+        self.publish(self.rows(1,start=T+FIVE,first=100),start=T+FIVE)
+        self.assertEqual(run_one(Repository(blocked),self.scope)['window_start_ns'],str(T+FIVE))
+        self.assertIsNone(self.repo.select_work(self.scope))
+
     def rows(self,count=12,*,start=T,unique=False,uid="12",first=1):
         rows=[]
         for n in range(count):
