@@ -34,13 +34,24 @@ def profile(repository,source_scope,*,required_windows=8064):
             FROM userid.windows w LEFT JOIN userid.analysis_windows a
             USING(source_scope,start_ns) WHERE w.source_scope=%s ORDER BY w.start_ns LIMIT 40321''',(source_scope,)))
         if len(windows)>40320:raise ValueError('HISTORY_PROFILE_WINDOWS_BUDGET')
+        def is_current(window):
+            return (window['revision']>0 and window['model_version']==policy.model_version
+                and window['summary_version']==SUMMARY_VERSION and window['source_window_revision']==window['revision']
+                and window['dirty_version']==window['acked_version'] and window['source_complete']=='true'
+                and window['analysis_source_complete']=='true')
+        assessed=[w['start_ns'] for w in windows if is_current(w)]
+        assessed_set=set(assessed)
+        published=[w for w in windows if w['revision']>0]
         kinds={}
         for row in streamed(repository,'''SELECT start_ns,split_part(entity_id,':',1) AS kind,count(*) AS n
-            FROM userid.analysis_entities WHERE source_scope=%s GROUP BY start_ns,kind ORDER BY start_ns,kind''',(source_scope,)):
+            FROM userid.analysis_entities WHERE source_scope=%s AND start_ns=ANY(%s)
+            GROUP BY start_ns,kind ORDER BY start_ns,kind''',(source_scope,assessed)):
             kinds.setdefault(row['start_ns'],{})[row['kind']]=row['n']
         actors=iter(groupby(streamed(repository,'''SELECT start_ns,entity_id FROM userid.analysis_entities
-            WHERE source_scope=%s AND entity_id LIKE 'ACTOR:%%' ORDER BY start_ns,entity_id''',(source_scope,)),key=lambda r:r['start_ns']))
-        pending=next(actors,None);previous=set();previous_at=None;streak=longest=0;coverage=[];rows=[];gaps=Counter()
+            WHERE source_scope=%s AND start_ns=ANY(%s) AND entity_id LIKE 'ACTOR:%%'
+            ORDER BY start_ns,entity_id''',(source_scope,assessed)),key=lambda r:r['start_ns']))
+        pending=next(actors,None);previous=set();previous_at=None;previous_valid=False
+        streak=longest=0;coverage=[];rows=[];gaps=Counter()
         with tempfile.TemporaryDirectory(prefix='userid-private-recurrence-') as folder:
             with sqlite3.connect(Path(folder)/'actors.sqlite') as disk:
                 disk.execute('CREATE TABLE actors (key TEXT PRIMARY KEY,last_ns INTEGER,n INTEGER) WITHOUT ROWID')
@@ -54,10 +65,8 @@ def profile(repository,source_scope,*,required_windows=8064):
                             current.add(actor['entity_id'])
                             if len(current)>repository.limits.entity_rows:raise ValueError('HISTORY_PROFILE_CURRENT_ACTOR_BUDGET')
                         pending=next(actors,None)
-                    compatible=(window['model_version']==policy.model_version and window['summary_version']==SUMMARY_VERSION
-                        and window['source_window_revision']==window['revision'] and window['dirty_version']==window['acked_version']
-                        and window['source_complete']=='true' and window['analysis_source_complete']=='true')
-                    consecutive=previous_at is not None and at==previous_at+FIVE
+                    compatible=at in assessed_set
+                    consecutive=compatible and previous_valid and previous_at is not None and at==previous_at+FIVE
                     streak=(streak+1 if consecutive else 1) if compatible else 0
                     longest=max(longest,streak);coverage.append(compatible)
                     keys=sorted(current);returning=0
@@ -69,21 +78,34 @@ def profile(repository,source_scope,*,required_windows=8064):
                         disk.executemany('INSERT INTO actors VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET last_ns=excluded.last_ns,n=n+1',
                             ((actor,at) for actor in part))
                     counts=window['counts'] or {}
-                    requests=sum(counts.get(name,0) for name in ('COMPLETE','PENDING','CONFLICT','EXPIRED'))
+                    requests=sum(counts.get(name,0) for name in ('COMPLETE','PENDING','CONFLICT','EXPIRED')) if compatible else None
                     rows.append(dict(start_ns=str(at),end_ns=str(window['end_ns']),logical_requests=requests,
-                        active_actors=len(current),recurring_with_previous=len(current&previous) if consecutive else None,
-                        returning_actors=returning,new_actors=len(current)-returning,
-                        networks=kinds.get(at,{}).get('NETWORK',0),services=kinds.get(at,{}).get('SERVICE',0),
-                        final_current_analysis=compatible))
-                    previous=current;previous_at=at
+                        active_actors=len(current) if compatible else None,
+                        recurring_with_previous=len(current&previous) if consecutive else None,
+                        returning_actors=returning if compatible else None,new_actors=len(current)-returning if compatible else None,
+                        networks=kinds.get(at,{}).get('NETWORK',0) if compatible else None,
+                        services=kinds.get(at,{}).get('SERVICE',0) if compatible else None,
+                        final_current_analysis=compatible,data_available=window['revision']>0,
+                        source_complete=window['source_complete']=='true'))
+                    previous=current;previous_at=at;previous_valid=compatible
                 histogram={str(n):count for n,count in disk.execute('SELECT n,count(*) FROM actors GROUP BY n ORDER BY n')}
                 unique=sum(histogram.values())
-        return dict(status='OFFLINE_TRAFFIC_PROFILED',population_basis='Final current analysis_entities ACTOR membership',
-            measured_windows=len(rows),required_windows=required_windows,longest_contiguous_current_windows=longest,
-            covered_minutes=len(rows)*5,time_span_minutes=(windows[-1]['end_ns']-windows[0]['start_ns'])//60_000_000_000 if windows else 0,
+        all_current=bool(rows) and all(coverage)
+        valid=[w for w in windows if w['start_ns'] in assessed_set]
+        return dict(status='OFFLINE_TRAFFIC_PROFILED',profile_version='userid-offline-profile-2',
+            population_basis='Current compatible analysis_entities ACTOR membership only',
+            population_status='CURRENT_ANALYSES_ONLY' if assessed else 'AWAITING_CURRENT_ANALYSIS',
+            data_windows=len(published),data_minutes=len(published)*5,
+            source_complete_minutes=sum(w['source_complete']=='true' for w in published)*5,
+            data_time_span_minutes=(published[-1]['end_ns']-published[0]['start_ns'])//60_000_000_000 if published else 0,
+            measured_windows=len(assessed),unassessed_windows=len(windows)-len(assessed),
+            required_windows=required_windows,longest_contiguous_current_windows=longest,
+            covered_minutes=len(assessed)*5,time_span_minutes=(valid[-1]['end_ns']-valid[0]['start_ns'])//60_000_000_000 if valid else 0,
             history_coverage='SUFFICIENT_TIME_COVERAGE' if longest>=required_windows else 'PARTIAL_HISTORY',
-            all_analyses_current=bool(rows) and all(coverage),distinct_actors=unique,
-            actors_present_in_every_window=histogram.get(str(len(rows)),0),appearance_count_histogram=histogram,
+            all_analyses_current=all_current,distinct_actors=unique if assessed else None,
+            actors_present_in_every_window=histogram.get(str(len(rows)),0) if all_current else None,
+            actors_present_in_every_assessed_window=histogram.get(str(len(assessed)),0) if assessed else None,
+            appearance_count_histogram=histogram,
             return_gap_windows_histogram={str(n):count for n,count in sorted(gaps.items())},windows=rows,
             representative_28_day_capacity='NOT_RUN',labelled_accuracy='NOT_RUN',production_contacted=False,
-            limitations='A traffic-shape profile is not a throughput, accuracy or concurrent-pilot acceptance. Missing intervals are not zero traffic.')
+            limitations='A traffic-shape profile is not throughput, accuracy or concurrent-pilot acceptance. All population statistics use assessed windows only. Missing/stale intervals are unknown, not zero traffic. Return gaps measure distance between assessed appearances, not proven inactivity.')

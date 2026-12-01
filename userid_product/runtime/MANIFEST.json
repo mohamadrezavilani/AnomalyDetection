@@ -1,5 +1,5 @@
 {
-  "build": "USERID-RUNTIME-20261130-REVIEW4",
+  "build": "USERID-RUNTIME-20261201-REVIEW5",
   "files_sha256": {
     "catalogs/error_code_catalog.json": "c7dd443e34f24e3965c5f6e4e11b76fd747d33766823554cdaa3b1b8d1ca427e",
     "compact_ad/__init__.py": "fe6bb9d00bfe43e3d0789f9ebbd933b0c8268b36bd6e217c3814477090b332c2",
@@ -114,9 +114,9 @@
     "tools/inspect_userid_host.py": "fe03e1a3d3adda05635699196e58bbdd7fa989df0c4ce0bb0008cf0f3795c273",
     "userid_product/__init__.py": "714b5760e5fe8bcc9b2f9c50251022f8e8e1b77470f0036b762073c8bd742604",
     "userid_product/analysis/__init__.py": "b96572e19eee20b35a95f5f7d95daa0fbb6a397e5157ff33823e48d6ef47db5e",
-    "userid_product/analysis/engine.py": "d19e2196dc1bcdc401ca130c28057b4ec60b84d7bce0a5002fc41d17e8c399dd",
-    "userid_product/analysis/long_reference.py": "3eb71b86a7270e79ce4683f2fcbe97b241598759b56ba95c8426f84b780610e7",
-    "userid_product/analysis/periods.py": "41bc42da8c09f706d5e6b3a0b28f1cbb7a29a8252ae3ac23c3deebfa11b061da",
+    "userid_product/analysis/engine.py": "85d35a52f4666618cfc47da5cd71c7729a6270f35d2e118749342649d0e318c0",
+    "userid_product/analysis/long_reference.py": "211623cf0cb072bf3a42df23889bedea37468cd3a71d29ce8892449d96107423",
+    "userid_product/analysis/periods.py": "e2b46f4de3fa3ef21b23dbba1d734e87307a403baa549e1b07cc96b2bd7e254f",
     "userid_product/analysis/policy.py": "4a479af4af7f93248d75c73d8fc168b7eac66e1793ed1233cdcd9d99ad015c98",
     "userid_product/analysis/receipt.py": "f1d3f004f30e99f113cfede18e5e940ce4ae2e54475c256a91ba42aeea0beaf3",
     "userid_product/analysis/registry.json": "4078c9a39ae89c010230f8c4d09ae2c5ab945e34d424b3dcceb5349e265f93ab",
@@ -140,7 +140,7 @@
     "userid_product/read_model.py": "077571868bb676cb3acd26db6955fc185d998de3d8d541207978c8c843b488dd",
     "userid_product/rebuild_cases.py": "65b77df688e306e61ffd3b76272d02fae79ada1bbfe455ac728baaf21ed161df",
     "userid_product/replay.py": "029fc9a3bbf000fdd0d9cec15b830bdef76196dfe3ae15d496a7c899a978f7e3",
-    "userid_product/runtime/__init__.py": "9875c78dd936a9917be59a782a1c411feb46ccf0140bf433472dae1110c215ac",
+    "userid_product/runtime/__init__.py": "0e9e1a1d4a3663f9d4864da4fc82c190806a6938098b9d57b6fbc569f1609ac8",
     "userid_product/runtime/__main__.py": "71383e5dd42191449f4d07f25c052cb2da326e3463bce4a2b997eb2bb4c42e3f",
     "userid_product/runtime/archive.py": "b6c96b79f7b7d65622fdd544f7fbe11e192332b892b83bd06cb71aec15e94065",
     "userid_product/runtime/backup.py": "a3aeda5d0c24fd41f28b1eb164d854bb5dd3e56ff47568d7628f5fa60856db2e",

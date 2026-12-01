@@ -5,6 +5,16 @@ from heapq import heappush,heappop
 from .target_evidence import empty_counts,add_operation,representative
 
 
+def reference_peak_usable(signal):
+    """A low covered interval cannot stand in for a higher censored peak.
+
+    Current positive signals can use their own covered proof. Historical fits
+    need a comparable maximum; otherwise missing inputs would lower the model.
+    """
+    return bool(signal is not None and signal['covered'] and signal['search_covered']
+        and signal.get('incomplete_peak',0)<=signal['value'])
+
+
 def rolling_targets(end_ns,lookup,method,dimension,policy):
     """Maximum exact 300s interval across a grid boundary, with its own proof."""
     events=[];operations=[];samples=total=0
