@@ -23,6 +23,29 @@ from .userid_storage_fixtures import T, FIVE
 
 
 class PortableRuntime(unittest.TestCase):
+    def test_only_publication_lock_contention_becomes_a_waiting_receipt(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from psycopg.errors import LockNotAvailable,QueryCanceled
+        from userid_product.runtime.workers import capture
+        from compact_behavior.extract import iso
+        from tests.userid_storage_fixtures import hit
+        class Reader:
+            count=0
+            def __init__(self,*args,**kwargs):
+                self.metadata=dict(window_start=iso(T),window_end=iso(T+FIVE),complete=True,count=1,method='export')
+            def records(self):
+                self.count+=1;yield hit(start=T)
+        cfg=SimpleNamespace(scope='p24:test:publication-phase',body=dict(source_page_size=500,source_budget_seconds=15),secrets=lambda:{'elasticsearch':{}})
+        repo=Mock();repo.source_status.return_value={'publication_epoch':1}
+        repo.publish.side_effect=LockNotAvailable('synthetic publication contention')
+        self.assertEqual(capture(cfg,repo,T,reader_factory=Reader)['status'],'WAITING_FOR_SOURCE_LOCK')
+        repo.publish.side_effect=QueryCanceled('synthetic statement timeout')
+        with self.assertRaises(QueryCanceled):capture(cfg,repo,T,reader_factory=Reader)
+        class SourceFailure(Reader):
+            def records(self):raise LockNotAvailable('synthetic non-publication failure');yield
+        with self.assertRaises(LockNotAvailable):capture(cfg,repo,T,reader_factory=SourceFailure)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="p24-userid-runtime-")
         self.addCleanup(self.temporary.cleanup)

@@ -85,3 +85,9 @@ qualifier لینوکس `tools/qualify_userid_storage.py` با --web و --browser
 WP05 باید نصب مستقل روی ۵۰۲۲، code/data root و Task جدا، secret و reviewer، نسخهٔ دقیق build و model، migration/restore و راه‌اندازی وب را با manifest مناسب آماده کند. وب فعلی روی پورت فعلی و DB فعلی حفظ می‌شود؛ توقف دریافت/AD قدیمی هنوز انجام نشده است. هیچ فرمانی در این فاز روی سرور کاربر لازم نیست. بازگشت کد، DB را حذف یا Writer قدیمی را روشن نمی‌کند؛ برای rollback از WP04، پیش از بازگشت schema از backup تأییدشده استفاده شود و down migration حدسی اجرا نشود.
 
 پایلوت زنده، دقت تشخیص با برچسب انسانی، تاریخچهٔ روز/هفته، ظرفیت هم‌زمان دریافت+AD+وب، پایداری هشت‌ساعته و پذیرش استقرار NOT_RUN این بسته‌اند و در WP05/WP06 سنجیده می‌شوند. مرورگر مصنوعی و تست تراکنش، مدرک این موارد نیستند. ارزیابی مستقل مدیر همچنان باز است.
+
+## افزودهٔ telemetry در CR-014
+
+HTTP v1 سه فیلد اختیاری first_analysis، current_analysis و latest_analysis را به data.telemetry اضافه می‌کند. کلیدهای قدیمی samples/p95_seconds/last_ack_ns سنجهٔ جاری‌اند؛ نمونهٔ قدیمی سه‌کلیدی معتبر است. هر سنجه total_windows، samples، unmeasured_windows، p95_seconds، max_seconds، last_ack_ns و measurement_status دارد. status یکی از NO_WINDOWS/MEASURED/PARTIAL/UNMEASURED است. latest_analysis زمان و revision اولین و جاریِ آخرین پنجره را صریح دارد. رسید جاری مفقود، seconds=null است حتی اگر رسید قبلی وجود داشته باشد. current فقط ورودی/مدل/خلاصهٔ سازگار و ACK به‌روز را پوشش می‌دهد. وضعیت قدیمیِ فاقد افزوده در UI قابل نمایش است.
+
+پرس‌وجو حداکثر ۱۰۰۰ پنجرهٔ منتشرشدهٔ اخیر را می‌سنجد؛ p95 فقط نمونه‌های دارای جفت receipt معتبر را دارد. پوشش نمونه کنار عدد نمایش داده می‌شود. صفحهٔ آمادگی فقدان receipt آخرین پنجره را «اندازه‌گیری نشده» نشان می‌دهد. صفحهٔ فهرست و قرارداد هشت DTO اصلی تغییر نکرده‌اند.
