@@ -17,9 +17,10 @@ from userid_product.storage.protocol import FIVE,StorageLimits
 from .userid_storage_fixtures import T,SEEN,batch,hit
 from .userid_recheck_scenarios import RecheckOracles
 from .userid_recheck_9058 import Recheck9058Oracles
+from .userid_recheck_bf170 import RecheckBf170Oracles
 
 
-class NativeAnalysis(Recheck9058Oracles,RecheckOracles,unittest.TestCase):
+class NativeAnalysis(RecheckBf170Oracles,Recheck9058Oracles,RecheckOracles,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.environ.get("P24_USERID_TEST_DSN"):raise RuntimeError("P24_USERID_TEST_DSN_REQUIRED_NO_SKIP")

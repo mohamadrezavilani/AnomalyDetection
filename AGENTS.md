@@ -1,13 +1,13 @@
-# Current owner assignment 2026-11-30
+# Current owner assignment 2026-12-01
 
 WP00 through WP05 and the first R01–R17 repairs were integrated in PRs 91–100.
-The independent recheck accepted all four CR-010 scenarios on
-9058b65c9ec8e55279adbf98f80b270557cfbfb8, but returned two new failures:
-unsupported rolling peaks hiding supported anomalies, and unrelated historical
-IP groups exhausting the reference budget. The owner authorizes the CR-011
-repairs, original evaluator reproductions, covered-interval/reference parity,
-queue progression and an offline traffic profile from available replay data.
-Read MASTER_PLAN_FA 1.15 and CR-011. Keep real
+The independent recheck accepted CR-011 on
+bf170c4479c8899a0cb39d5611826e67e1a51312, but found historical rolling
+censoring lowering the fitted baseline and stale actor membership in the
+offline profiler. The owner authorizes CR-012 repairs, original evaluator
+reproductions, full/projected fit parity, current-only population tests and
+preparation of real accuracy candidates through bounded read-only exports.
+Read MASTER_PLAN_FA 1.16 and CR-012. Keep real
 capacity, labelled accuracy, eight-hour pilot and production operations separate
 from synthetic/CI evidence. The existing presentation site and its temporary
 local timeout adjustment are outside this branch; preserve legacy repository bytes.

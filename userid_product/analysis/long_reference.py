@@ -7,7 +7,7 @@ from collections import Counter
 from itertools import groupby
 from userid_product.storage.protocol import FIVE
 from .statistics import robust
-from .periods import rolling_targets
+from .periods import rolling_targets,reference_peak_usable
 from .target_evidence import empty_counts,combine_counts
 
 
@@ -74,7 +74,7 @@ def reduce_rows(references,rows,current,end_ns,reference_start,policy,budget):
             for name in names:
                 for method in ('repeated_target','target_diversity'):
                     value=rolling_targets(block_end,lookup,method,name,policy)
-                    if value is not None and (rolling_index==0 or value['covered'] and value['search_covered']):
+                    if value is not None and (rolling_index==0 or reference_peak_usable(value)):
                         rolling.setdefault((method,name),{})[rolling_index]=(value if rolling_index==0 else
                             dict(value=value['value'],samples=value['samples']))
                     else:rolling_unavailable.add((method,name,rolling_index))

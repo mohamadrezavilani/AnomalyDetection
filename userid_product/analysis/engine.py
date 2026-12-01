@@ -21,7 +21,7 @@ from .policy import Policy, POLICY_VERSION, SUMMARY_VERSION, METHODS, OTP_APIS,g
 from .summary import build, entity_id, _row
 from .statistics import robust, distribution_test, vector, burst
 from .seasonality import select as seasonal_references
-from .periods import collect as collect_period,rolling_targets
+from .periods import collect as collect_period,rolling_targets,reference_peak_usable
 from .target_evidence import witnesses as target_witnesses,role,combine_counts,representative
 
 
@@ -329,7 +329,7 @@ def evaluate(work,policy=Policy(),*,analyzed_at_ns=None,observe=None):
         end=int(work.end_ns)-horizon*FIVE
         while end-horizon*FIVE>=int(work.reference_start_ns):
             value=block(end)
-            if value is not None and (not rolling or value['covered'] and value['search_covered']):
+            if value is not None and (not rolling or reference_peak_usable(value)):
                 history.append(value["value"] if rolling else value[0]);samples+=value["samples"] if rolling else value[1]
                 contributing.update(range(end-horizon*FIVE,end,FIVE))
             end-=horizon*FIVE

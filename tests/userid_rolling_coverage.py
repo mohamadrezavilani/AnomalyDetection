@@ -114,9 +114,8 @@ class RollingCoverageOracles(unittest.TestCase):
                 values.extend((150+n,str(n) if method=='target_diversity' else 'same') for n in range(5))
                 values.extend((301+n,str(n+5) if method=='target_diversity' else 'same') for n in range(5))
                 values.append((330,'9' if method=='target_diversity' else 'other'))
-                values.append((20,'extra' if method=='target_diversity' else 'same'))
                 # Increase search coverage to >=90% without increasing the
-                # best supported peak, so the historical period is eligible.
+                # best supported peak. No higher incomplete peak is hidden.
                 tail='9' if method=='target_diversity' else 'tail'
                 values.extend((second,tail) for second in list(range(1,9))+list(range(590,598)))
                 windows={at:[],at+FIVE:[]}
