@@ -23,6 +23,23 @@ from .userid_storage_fixtures import T, FIVE
 
 
 class PortableRuntime(unittest.TestCase):
+    def test_only_publication_fence_conflict_becomes_a_waiting_receipt(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from userid_product.runtime.workers import capture
+        from userid_product.storage import StaleFence
+        cfg=SimpleNamespace(scope='p24:test:fence-phase',body=dict(source_page_size=500,source_budget_seconds=15),secrets=lambda:{'elasticsearch':{}})
+        repo=Mock();repo.source_status.return_value={'publication_epoch':1}
+        with patch('userid_product.runtime.workers.extract_window',return_value=({},[])):
+            repo.publish.side_effect=StaleFence('PUBLICATION_FENCE_CHANGED')
+            self.assertEqual(capture(cfg,repo,T,reader_factory=Mock())['status'],'WAITING_FOR_PUBLICATION_FENCE')
+            repo.publish.side_effect=StaleFence('ANALYSIS_SOURCE_REFERENCE_OR_DIRTY_FENCE_CHANGED')
+            with self.assertRaises(StaleFence):capture(cfg,repo,T,reader_factory=Mock())
+            with self.assertRaises(StaleFence):
+                capture(cfg,repo,T,reader_factory=Mock(side_effect=StaleFence('PUBLICATION_FENCE_CHANGED')))
+        repo.source_status.side_effect=StaleFence('PUBLICATION_FENCE_CHANGED')
+        with self.assertRaises(StaleFence):capture(cfg,repo,T,reader_factory=Mock())
+
     def test_only_publication_lock_contention_becomes_a_waiting_receipt(self):
         from types import SimpleNamespace
         from unittest.mock import Mock

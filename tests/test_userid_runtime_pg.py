@@ -86,9 +86,10 @@ class FakeElastic(BaseHTTPRequestHandler):
 
 
 from .userid_lock_wait import SourceLockOracles
+from .userid_fence_wait import PublicationFenceOracles
 
 
-class NativeRuntime(SourceLockOracles,unittest.TestCase):
+class NativeRuntime(SourceLockOracles,PublicationFenceOracles,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         dsn = os.environ.get("P24_USERID_TEST_DSN")

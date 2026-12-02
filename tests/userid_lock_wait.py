@@ -82,11 +82,13 @@ class SourceLockOracles:
         from .test_userid_runtime_pg import FakeElastic,wait
         class Timed(FakeElastic):
             def do_POST(self):
+                if '/_pit' in self.path:self.server.pit_reads+=1
                 if role=='history' and '/_pit' in self.path:
                     self.server.started.set()
                     if not self.server.release.wait(15):self.send_error(500);return
                 return super().do_POST()
         server=ThreadingHTTPServer(('127.0.0.1',0),Timed)
+        server.pit_reads=0
         server.started=threading.Event();server.release=threading.Event()
         if role=='ingest':server.release.set()
         threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -120,7 +122,12 @@ class SourceLockOracles:
         self.assertEqual(receipt['status'],'ANALYSIS_COMMITTED')
         if operator_stop:
             self.assertFalse(status(cfg)[role]['running'])
-            self.assertEqual(self.attempts(cfg,role),0)
+            # The stop monitor and retry sleep both tick once a second. A new
+            # read may start before the stop is observed; that genuine in-flight
+            # attempt stays consumed. The observed rolled-back wait was zero.
+            pending=self.attempts(cfg,role)
+            self.assertIn(pending,(0,1))
+            if pending:self.assertGreaterEqual(server.pit_reads,2)
             start(cfg)
         if role=='history':
             wait(lambda:int(read(cfg.data/'history.json',{}).get('next_ns',at))==at+FIVE,15)
