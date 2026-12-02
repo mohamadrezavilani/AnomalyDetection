@@ -113,7 +113,8 @@ class PublicationFenceOracles:
         from .test_userid_runtime_pg import FakeElastic,wait
         from compact_behavior.extract import instant
         import json
-        now=time.time_ns();lag=(now//1_000_000_000-45)%300
+        # Keep the clock cushion while respecting the deployment minimum of 30s.
+        now=time.time_ns();lag=max(30,(now//1_000_000_000-45)%300)
         eligible=((now-lag*1_000_000_000)//FIVE)*FIVE
         seed=eligible-(3 if role=='ingest' else 2)*FIVE
         target=seed+2*FIVE if role=='ingest' else seed
