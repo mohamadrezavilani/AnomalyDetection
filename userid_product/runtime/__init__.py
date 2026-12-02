@@ -1,6 +1,6 @@
 """Independent WP05 lifecycle. Importing this package performs no operations."""
 
-BUILD = "USERID-RUNTIME-20261201-REVIEW7"
+BUILD = "USERID-RUNTIME-20261202-REVIEW8"
 from contracts.userid.runtime import DEPLOYMENT_VERSION
 
 

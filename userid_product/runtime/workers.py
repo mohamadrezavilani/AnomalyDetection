@@ -39,6 +39,12 @@ def capture(cfg, repository, start, *, history=False, reader_factory=ElasticWind
         # Publication rolled back after a successful source read. This is not
         # an Elasticsearch failure, nor a committed window or local ACK.
         return dict(status="WAITING_FOR_SOURCE_LOCK",window_start_ns=str(start))
+    except StaleFence as exc:
+        if str(exc) != "PUBLICATION_FENCE_CHANGED":
+            raise
+        # Another publisher committed while this source read was in flight.
+        # The rejected transaction rolled back; retry with a fresh fence.
+        return dict(status="WAITING_FOR_PUBLICATION_FENCE",window_start_ns=str(start))
 
 
 def ingest_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda: False, now_ns=None):
@@ -64,7 +70,7 @@ def ingest_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambda
     job["attempts"] += 1
     save(path, state)  # A crash counts as an attempt, not a free infinite retry.
     receipt = capture(cfg, repository, at, reader_factory=reader_factory, stopped=stopped)
-    if receipt['status']=='WAITING_FOR_SOURCE_LOCK':
+    if receipt['status'] in ('WAITING_FOR_SOURCE_LOCK','WAITING_FOR_PUBLICATION_FENCE'):
         job['attempts']-=1
         save(path,state)
         return dict(receipt,recheck=not job['fresh'])
@@ -102,7 +108,7 @@ def history_step(cfg, repository, *, reader_factory=ElasticWindow, stopped=lambd
     save(path, state)
     at = int(state["next_ns"])
     receipt = capture(cfg, repository, at, history=True, reader_factory=reader_factory, stopped=stopped)
-    if receipt['status']=='WAITING_FOR_SOURCE_LOCK':
+    if receipt['status'] in ('WAITING_FOR_SOURCE_LOCK','WAITING_FOR_PUBLICATION_FENCE'):
         state['attempts']-=1
         save(path,state)
         return receipt

@@ -189,11 +189,17 @@ contracts/userid/v1 نسخهٔ ۱٫۱ را حفظ می‌کند. بازگشت ک
 - storage.timing مرجع مشترک ابزار و status است. اولین history revision و analysis_windows.revision جاری به رسید دقیق همان source revision وصل‌اند. رسید مفقود زمان null و پوشش ناقص می‌دهد؛ اعداد قدیمی فقط اولین رسید مشاهده‌شده بودند.
 - HTTP v1 افزودهٔ اختیاری telemetry دارد؛ schema/examples/producer/UI با هم هستند و کلیدهای قدیمی به سنجهٔ جاری اشاره دارند. هشت DTO اصلی و migrationهای 001 تا 005 ثابت‌اند؛ فایل‌های Compact محفوظ‌اند. پذیرش واقعی و عملیات سرور جدا می‌مانند.
 
+## CR-015؛ بازبینی مستقل 757ada1
+
+- تعارض دقیق PUBLICATION_FENCE_CHANGED فقط در publish پس از rollback، رسید WAITING_FOR_PUBLICATION_FENCE می‌دهد. هر دو نقش تلاش همان دور را پس می‌دهند و با job/cursor قبلی و fence تازه ادامه می‌دهند؛ شمار و کیفیت پوشش تاریخچه تغییر نمی‌کند.
+- سه تعارض با دو نویسندهٔ واقعی نباید بودجهٔ سه‌تایی ES را بسوزاند. دو خطای واقعی، با تعارض صفر نمی‌شوند و خطای سوم همچنان مسدود می‌کند. توقف اپراتور و تلاش crash با نتیجهٔ نامعلوم حفظ‌اند؛ StaleFenceهای دیگر به این مسیر تبدیل نمی‌شوند.
+- قرارداد، schema، SQL، مدل و وب تغییر ندارند. آزمون‌های اصلی ZIP و رگرسیون دائمیِ step/Worker/Supervisor، ثبت یک‌باره و COMPLETE با coverage_known=true را کنترل می‌کنند. شواهد خصوصی، برچسب مستقل، ظرفیت واقعی و پایلوت جدا می‌مانند.
+
 ## قالب گزارش جاری
 
 ```yaml
 document: P24-USERID-REBUILD-MASTER
-document_version: "1.16"
+document_version: "1.19"
 work_package: WPxx
 agent: assigned-by-owner
 base_commit: exact-sha

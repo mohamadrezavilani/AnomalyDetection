@@ -1,4 +1,4 @@
-# Current owner assignment 2026-12-01
+# Current owner assignment 2026-12-02
 
 WP00 through WP05 and the first R01–R17 repairs were integrated in PRs 91–100.
 The independent recheck accepted CR-011 on
@@ -7,7 +7,7 @@ censoring lowering the fitted baseline and stale actor membership in the
 offline profiler. The owner authorizes CR-012 repairs, original evaluator
 reproductions, full/projected fit parity, current-only population tests and
 preparation of real accuracy candidates through bounded read-only exports.
-The owner subsequently assigned completion of remaining offline WP06 work before final review. CR-013 adds concurrent capture/analysis/HTTP qualification and a reproduced source-lock timeout repair. The independent recheck of 278305a accepted the detector/profile/AD waiting repairs, and assigns CR-014: automatic ingest/history publication-lock recovery without consuming source attempts, plus first/current analysis-revision timing and missing-receipt coverage. Read MASTER_PLAN_FA 1.18 and CR-014. Keep real
+The owner subsequently assigned completion of remaining offline WP06 work before final review. CR-013 adds concurrent capture/analysis/HTTP qualification and a reproduced source-lock timeout repair. The independent recheck of 757ada1 accepted CR-014 source-lock recovery and current-revision timing. CR-015 now assigns publication-fence conflict recovery in both source roles: known PUBLICATION_FENCE_CHANGED after rollback must restore the prior source attempt, preserve history coverage, and re-read current fences. Three real source failures and unknown crash attempts remain bounded. Run both original evaluator suites and permanent real-process regressions. Read MASTER_PLAN_FA 1.19 and CR-015. Keep real
 capacity, labelled accuracy, eight-hour pilot and production operations separate
 from synthetic/CI evidence. The existing presentation site and its temporary
 local timeout adjustment are outside this branch; preserve legacy repository bytes.
