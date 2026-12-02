@@ -10,6 +10,7 @@ from userid_product.web import create_app
 from userid_product.web.config import WebConfig,WebError
 from userid_product.web.query import Cursors,filters,revision
 from userid_product.web.repository import freshness
+from userid_product.web.explorer import behavior_filters,behavior_view
 
 
 class HTTPBoundary(unittest.TestCase):
@@ -121,3 +122,40 @@ class HTTPBoundary(unittest.TestCase):
         with self.assertRaises(ContractViolation):validate_reply(broken)
         broken=deepcopy(value);broken['data']['telemetry']['current_analysis'].pop('unmeasured_windows')
         with self.assertRaises(ContractViolation):validate_reply(broken)
+
+
+class ExplorerBoundary(unittest.TestCase):
+    def test_exact_identifiers_and_tehran_defaults_use_data_date(self):
+        from .userid_storage_fixtures import T
+        q=behavior_filters({'user_id':'9223372036854775807','ip':'2001:0db8::1'},'p24:synthetic',T)
+        self.assertEqual(q.user_id,'9223372036854775807')
+        self.assertEqual(q.ip,'2001:db8::1');self.assertEqual(q.start,'2026-11-28T00:00:00')
+        self.assertEqual(int(q.end_ns)-int(q.start_ns),86400_000_000_000)
+        rid='12345678-1234-1234-1234-123456789abc'
+        q=behavior_filters({'request_id':rid},'p24:synthetic',T)
+        self.assertEqual(q.request_id,rid.replace('-',''));self.assertEqual(q.start_ns,'')
+
+    def test_explorer_rejects_unbounded_or_ambiguous_search(self):
+        from .userid_storage_fixtures import T
+        for args in ({'user_id':'9223372036854775808'},{'user_id':'01'},{'ip':'private'},{'request_id':"' OR 1=1"},
+                     {'from':'2026-01-01T00:00','to':'2026-03-01T00:00'},
+                     {'from':'2026-11-28T00:00','to':'2026-11-28T00:00'},
+                     {'from':'2026-11-28T00:00Z'},{'scope':'session'}):
+            with self.subTest(args=args),self.assertRaises(WebError):behavior_filters(args,'p24:synthetic',T)
+
+    def test_attempt_role_uses_actual_requested_service(self):
+        b={'identity':{'user_id':None},'service_key':None,'observations':{
+            'attempt':{'kind':'ACCESS_DENIED','requested_service':'Services.v1/WaterBills'},
+            'request_context':{'values':{'ip':[{'value':'192.0.2.1'}]},'limited':['ip']}}}
+        row=behavior_view(b)
+        self.assertEqual(row['service'],'Services.v1/WaterBills')
+        self.assertEqual(row['role'],'attempts');self.assertEqual(row['ips'],['192.0.2.1'])
+
+    def test_existing_bookmarks_redirect_and_unknown_queries_still_fail(self):
+        config=WebConfig('p24_userid_test_http','synthetic-test','p24:synthetic')
+        app=create_app(config,{},secret_key='x'*32,gateway=object());client=app.test_client()
+        for path in ('/?date=2026-11-28&days=7','/incidents?tab=cases&date=2026-11-28'):
+            response=client.get(path);self.assertEqual(response.status_code,302)
+            self.assertTrue(response.location.startswith('/cases?'))
+        self.assertEqual(client.get('/?session_id=123').status_code,400)
+        self.assertEqual(client.get('/?user_id=12&user_id=13').status_code,400)

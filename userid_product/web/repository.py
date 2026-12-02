@@ -14,6 +14,7 @@ from . import API_VERSION
 from .config import WebError
 from .query import exact_key,revision,VERDICTS
 from .presentation import explain,entity_label
+from .explorer import Explorer
 
 
 CASE_COLUMNS="""c.*,w.revision AS window_revision,w.dirty_version,w.acked_version,
@@ -57,7 +58,7 @@ class Gateway:
         finally:db.close()
 
 
-class Reader:
+class Reader(Explorer):
     def __init__(self,database,config,cursors):
         self.database=database;self.conn=database.conn;self.config=config;self.cursors=cursors
         self.scope=config.source_scope;self.deadline=time.monotonic()+config.read_budget_ms/1000

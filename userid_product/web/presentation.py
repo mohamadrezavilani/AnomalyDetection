@@ -19,6 +19,9 @@ STATES={"ACTIVE":"نیازمند بررسی","ACKNOWLEDGED":"بررسی‌شده
 "NO_ANALYSIS":"هنوز تحلیل نشده","NORMAL":"در محدودهٔ مرجع","ANOMALY":"غیرعادی، نیازمند بررسی",
 "INSUFFICIENT_DATA":"دادهٔ کافی نیست","INVALID_INPUT":"ورودی نامعتبر","OUT_OF_SCOPE":"خارج از دامنه",
 "CONFIRMED":"تأیید مورد","DISMISSED":"مثبت کاذب","NEEDS_REVIEW":"نیازمند بررسی بیشتر"}
+STATES.update({"AVAILABLE":"ثبت‌شده","MISSING":"ثبت نشده","INVALID":"نامعتبر","CONFLICT":"متعارض",
+    "CONFLICTING":"متعارض","VALID":"معلوم","COMPLETE":"تکمیل‌شده","PARTIAL":"ناقص","EXPIRED":"مهلت تمام‌شده",
+    "PENDING":"در انتظار تکمیل","UNAVAILABLE":"در دسترس نیست","UNRESOLVED":"نامعلوم"})
 UNITS={"requests":"درخواست","milliseconds":"میلی‌ثانیه","numeric_value":"مقدار عددی","targets":"هدف متمایز","userids":"شناسهٔ کاربر","distance":"فاصلهٔ توزیع",
        "score":"امتیاز مدل، نه احتمال","fraction":"سهم","coefficient":"ضریب تغییرات","userids":"شناسهٔ کاربر"}
 REFERENCE_MODES={"PERSONAL":"سابقهٔ همین UserID","PEER":"همتایان گذشته","SERVICE":"سابقهٔ خدمت","NETWORK":"سابقهٔ زمینهٔ شبکه",

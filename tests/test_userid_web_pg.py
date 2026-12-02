@@ -275,3 +275,94 @@ class NativeWeb(WebFixture,unittest.TestCase):
         app=create_app(self.config,self.connection,secret_key=SECRET,gateway=Slow())
         r=app.test_client().get("/api/v1/status");self.assertEqual(r.status_code,503)
         self.assertEqual(r.get_json()["data"]["code"],"READ_TIMEOUT");validate_reply(r.get_json())
+
+
+class ExplorerWeb(WebFixture,unittest.TestCase):
+    def page(self,**params):
+        with self.app.extensions['userid_gateway'].session() as reader:return reader.behaviors(params)
+
+    def test_behavior_keyset_userid_request_context_and_no_read_mutations(self):
+        from .userid_storage_fixtures import iso
+        rows=self.rows(5)
+        for i,row in enumerate(rows):
+            row['_source']['@timestamp']=iso(T+(i//2+1)*1_000_000_000)
+            row['_source'].update(IP='192.0.2.1',UserAgent='<script>window.viewerXSS=1</script>')
+        rows += self.rows(1,uid='99',first=100)
+        self.publish(rows)
+        self.app=self.make_app(page_size=2);self.client=self.app.test_client()
+        before=self.repo.source_status(self.scope)
+        found=[];cursor=None
+        while True:
+            page=self.page(user_id=UID,scope='all',**({'cursor':cursor} if cursor else {}))
+            found += [r['request_id'] for r in page['items']]
+            cursor=page['next_cursor']
+            if not cursor:break
+        self.assertEqual(found,[f'{n:032x}' for n in (5,4,3,2,1)])
+        q=self.page(request_id=f'{1:032x}',scope='all')
+        self.assertEqual(len(q['items']),1);row=q['items'][0]
+        self.assertEqual(row['view']['ips'],['192.0.2.1'])
+        for path in ('/','/users?user_id='+UID,'/behaviors/'+row['behavior_key']):
+            response=self.client.get(path);self.assertEqual(response.status_code,200,response.data[:200])
+            self.assertIn(UID,response.get_data(as_text=True))
+            self.assertNotIn(b'<script>window.viewerXSS',response.data)
+        self.assertEqual(before,self.repo.source_status(self.scope))
+
+    def test_unknown_identity_pending_request_and_attempt_are_not_executions(self):
+        rows=[hit(rid=1,doc='unknown'),hit(UID,rid=2,doc='pending',message='Input:{"Parameters":{"Identifier":"0000123"}}')]
+        rows[0]['_source'].pop('UserID')
+        root=hit(UID,rid=3,doc='denied',path='Services.v1/InvoiceRegister',message='POST https://example.test/api HTTP/1.1 (G00010 | UserAccessObjectsDoesNotContainAccessObject)')
+        action=deepcopy(root);action['_id']='action';action['_source'].update(CallPath='DBPath.pishkhan24.application.ud_prc_userSessionHasAccess',message='(SQL Parameters: @action=v1/WaterBills)')
+        self.publish(rows+[root,action])
+        all_rows=self.page(scope='all')['items'];self.assertEqual(len(all_rows),3)
+        missing=next(r for r in all_rows if r['request_id']==f'{1:032x}')
+        self.assertEqual(missing['identity']['status'],'MISSING')
+        pending=next(r for r in all_rows if r['request_id']==f'{2:032x}')
+        self.assertIsNone(pending['occurred_at_ns'])
+        attempts=self.page(scope='attempts')['items'];self.assertEqual(len(attempts),1)
+        self.assertEqual(attempts[0]['view']['service'],'Services.v1/WaterBills')
+        meaningful={r['request_id'] for r in self.page(scope='meaningful')['items']}
+        self.assertEqual(meaningful,{f'{n:032x}' for n in (1,2,3)})
+        self.assertEqual(pending['view']['label'],'درخواست ناتمام')
+        page=self.client.get('/behaviors/'+attempts[0]['behavior_key'])
+        self.assertEqual(page.status_code,200)
+        self.assertIn('تلاش ردشده؛ اجرای موفق خدمت نیست',page.get_data(as_text=True))
+
+    def test_cursor_invalidates_after_publication_and_time_end_is_exclusive(self):
+        self.publish(self.rows(3));self.app=self.make_app(page_size=1)
+        first=self.page(scope='all');self.assertIsNotNone(first['next_cursor'])
+        self.publish(self.rows(1,first=99,start=T+FIVE),start=T+FIVE)
+        from userid_product.web.config import WebError
+        with self.assertRaises(WebError) as err:self.page(scope='all',cursor=first['next_cursor'])
+        self.assertEqual(err.exception.code,'CURSOR_STALE')
+        from userid_product.web.presentation import tehran
+        end=tehran(T+1_000_000_000).replace(' ','T')
+        self.assertEqual(self.page(**{'from':tehran(T).replace(' ','T'),'to':end,'scope':'all'})['items'],[])
+
+    def test_ip_index_explicit_concurrent_build_and_exact_source_scoped_search(self):
+        from userid_product.web.indexes import prepare
+        rows=self.rows(2)
+        for r in rows:r['_source']['IP']='::ffff:192.0.2.10'
+        self.publish(rows)
+        options=dict(expected_database=self.config.database,instance_id=self.config.instance_id)
+        before=self.repo.source_status(self.scope)
+        result=prepare(self.connection,**options)
+        if result['status']=='IP_INDEX_PLANNED':
+            response=self.client.get('/?ip=192.0.2.10&scope=all')
+            self.assertEqual(response.status_code,503)
+            self.assertIn('نمایهٔ جست‌وجوی IP',response.get_data(as_text=True))
+        self.assertEqual(prepare(self.connection,apply=True,**options)['status'],'IP_INDEX_READY')
+        self.assertEqual(len(self.page(ip='192.0.2.10',scope='all')['items']),2)
+        self.assertEqual(self.page(ip='192.0.2.1',scope='all')['items'],[])
+        self.assertFalse(prepare(self.connection,apply=True,**options)['database_mutated'])
+        self.assertEqual(before,self.repo.source_status(self.scope))
+
+    def test_cases_default_to_data_day_and_signals_link_only_current_real_findings(self):
+        self.seed()
+        cases=self.client.get('/cases');self.assertEqual(cases.status_code,200)
+        self.assertIn(self.case_key,cases.get_data(as_text=True))
+        with self.app.extensions['userid_gateway'].session() as reader:page=reader.signals({'user_id':UID,'service':'Services.v1/WaterBills'})
+        self.assertTrue(page['items']);self.assertTrue(all(r['body']['status']=='ANOMALY' for r in page['items']))
+        signals=self.client.get('/signals?user_id='+UID+'&service=Services.v1/WaterBills')
+        self.assertEqual(signals.status_code,200,signals.data[:200])
+        self.assertIn('/cases/'+self.case_key,signals.get_data(as_text=True))
+        self.assertEqual(self.client.get('/status').status_code,200)

@@ -1,0 +1,21 @@
+{% extends 'base.html' %}{% block content %}
+<div class="toolbar"><a class="button secondary" href="{{ url_for('behaviors' if user_search else 'users') }}">{{ 'آخرین رفتارها ←' if user_search else 'جست‌وجوی رفتارهای یک کاربر ←' }}</a><span class="muted">هر ردیف یک RequestID منطقی است؛ تعداد اسناد خام نیست.</span></div>
+<form class="filters card" method="get" aria-label="جست‌وجوی رفتارها">
+<label>UserID<input name="user_id" value="{{ filters.user_id }}" inputmode="numeric" dir="ltr" maxlength="19" placeholder="شناسهٔ دقیق کاربر" {{ 'required' if user_search }}></label>
+<label>RequestID<input name="request_id" value="{{ filters.request_id }}" dir="ltr" maxlength="38" placeholder="شناسهٔ دقیق درخواست"></label>
+<label>IP<input name="ip" value="{{ filters.ip }}" dir="ltr" maxlength="64" placeholder="نشانی دقیق"></label>
+<label>از زمان تهران<input type="datetime-local" step="1" name="from" value="{{ filters.start }}"></label>
+<label>تا زمان تهران<input type="datetime-local" step="1" name="to" value="{{ filters.end }}"></label>
+<label>نمایش<select name="scope">{% for key,label in [('meaningful','رفتارهای خدمت'),('attempts','تلاش‌های ردشده'),('unknown','خدمت نامعلوم'),('all','همهٔ رفتارها')] %}<option value="{{ key }}" {{ 'selected' if key==filters.scope }}>{{ label }}</option>{% endfor %}</select></label><button>جست‌وجو</button><a href="{{ url_for('users' if user_search else 'behaviors') }}">پاک‌کردن فیلترها</a>
+<small class="filter-caption">پایان بازه شامل نمی‌شود؛ حداکثر ۳۰ روز. بازهٔ پیش‌فرض بر اساس آخرین دادهٔ دریافت‌شده است. UserID جایگزین جست‌وجوی نشست شده؛ IP هویت کاربر نیست.</small></form>
+{% if result.user_required %}<p class="notice">برای دیدن رفتارهای یک کاربر، UserID را وارد کنید. نوع حساب یا مهمان بدون شاهد معلوم نیست.</p>{% else %}
+<div class="toolbar"><h2>{{ 'رفتارهای این کاربر' if user_search else 'آخرین رفتارها' }}</h2><span class="badge">{{ result['items']|length }} درخواست در این صفحه</span></div>
+<div class="scroll"><table class="behavior-table"><thead><tr><th>زمان عملیات</th><th>خدمت / نقش</th><th>نتیجهٔ گزارش‌شده</th><th>کاربر و زمینه</th><th>RequestID / جزئیات</th></tr></thead><tbody>
+{% for b in result['items'] %}<tr><td data-label="زمان عملیات"><time class="time"><bdi>{{ b.occurred_at_ns|tehran }}</bdi></time><small>{{ b.state|state_label }}</small></td>
+<td data-label="خدمت / نقش"><div class="service">{{ (b.view.service or b.api)|service_label if (b.view.service or b.api) else 'خدمت نامعلوم' }}</div><small><bdi>{{ b.view.service or b.api or 'نامعلوم' }}</bdi></small><span class="badge {{ 'attention' if b.view.attempt_kind else 'subtle' }}">{{ b.view.label }}</span></td>
+<td data-label="نتیجهٔ گزارش‌شده"><bdi class="code-badge">{{ b.result.api_code or 'نامعلوم' }}</bdi><p class="result-message">{{ b.result.api_name or 'پاسخ API ثبت نشده' }}</p><small>ورودی: {{ b.input_status|state_label }} · خروجی: {{ b.output_status|state_label }}</small><small>نتیجهٔ مالی: خارج از دامنه</small></td>
+<td data-label="کاربر و زمینه">{% if b.identity.user_id %}<a href="{{ url_for('users',user_id=b.identity.user_id,scope='all',**{'from':filters.start,'to':filters.end}) }}"><bdi class="mono">{{ b.identity.user_id }}</bdi></a>{% else %}<span>{{ b.identity.status|state_label }}</span>{% endif %}<small>نوع شناسه: نامشخص</small>{% for ip in b.view.ips %}<bdi class="context-value">{{ ip }}</bdi>{% endfor %}{% if b.view.context_limited %}<small class="warn">زمینهٔ ثبت‌شده محدود است.</small>{% endif %}</td>
+<td data-label="RequestID / جزئیات"><a class="identifier mono" dir="ltr" title="{{ b.request_id }}" href="{{ url_for('behavior',key=b.behavior_key) }}">{{ b.request_id }}</a><small><a href="{{ url_for('behavior',key=b.behavior_key) }}">مشاهدهٔ رفتار ←</a></small></td></tr>
+{% else %}<tr><td colspan="5" class="empty">درخواست ثبت‌شده‌ای با این فیلترها دیده نشد. بازه و نوع نمایش را بررسی کنید؛ نبود درخواست به معنی عادی بودن نیست.</td></tr>{% endfor %}</tbody></table></div>
+{% if next_url %}<div class="pagination"><a class="button secondary" href="{{ next_url }}">نتایج قدیمی‌تر ←</a></div>{% endif %}{% endif %}
+{% endblock %}
