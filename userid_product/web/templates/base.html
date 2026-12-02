@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ title }} · پایش پیشخوان۲۴</title><link rel="stylesheet" href="{{ url_for('static',filename='app.css') }}"></head>
-<body><header class="masthead"><div class="shell topbar"><a class="brand" href="{{ url_for('cases') }}">پایش پیشخوان۲۴ <span>UserID</span></a>
-<nav aria-label="ناوبری اصلی"><a href="{{ url_for('cases') }}">پرونده‌ها</a><a href="{{ url_for('readiness') }}">آمادگی و پوشش</a></nav></div></header>
-<main class="shell"><div class="page-heading"><div><p class="eyebrow">بررسی رفتار و شواهد</p><h1>{{ title }}</h1></div><button class="quiet" type="button" onclick="location.reload()">تازه‌سازی</button></div>
-{% block content %}{% endblock %}</main><footer class="shell">منبع <bdi class="mono">{{ scope }}</bdi> · زمان‌ها به وقت تهران · یافتهٔ آماری نیازمند بررسی است.</footer></body></html>
+<title>{{ title }} · P24</title><link rel="stylesheet" href="{{ url_for('static',filename='app.css') }}"></head>
+<body><a class="skip" href="#main">رفتن به محتوای صفحه</a><header class="masthead"><div class="shell topbar"><a class="brand" href="{{ url_for('behaviors') }}"><span class="brand-mark" dir="ltr">P24</span><span class="brand-title">پایش رفتار<small>مدیریت رفتار و آنومالی · UserID</small></span></a>
+<nav aria-label="ناوبری اصلی">{% for endpoint,label,active in [('behaviors','رفتارها',request.endpoint in ['behaviors','users','behavior']),('cases','آنومالی‌ها',request.endpoint in ['cases','case_detail','signals','witnesses','feedback_log']),('readiness','وضعیت پردازش',request.endpoint=='readiness')] %}<a href="{{ url_for(endpoint) }}" {% if active %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav><a class="refresh" href="{{ request.full_path }}">تازه‌سازی صفحه ↻</a></div></header>
+<main id="main" class="shell"><div class="page-heading"><h1>{{ title }}</h1></div>
+{% if request.endpoint in ['cases','signals'] %}<nav class="subnav" aria-label="نماهای آنومالی"><a href="{{ url_for('cases') }}" {% if request.endpoint=='cases' %}aria-current="page"{% endif %}>پرونده‌ها</a><a href="{{ url_for('signals') }}" {% if request.endpoint=='signals' %}aria-current="page"{% endif %}>سیگنال‌ها</a></nav>{% endif %}
+{% block content %}{% endblock %}</main><footer class="shell"><span>زمان‌ها به وقت تهران · تازه‌سازی دستی · یافتهٔ آماری نیازمند بررسی است.</span><details><summary>منبع داده</summary><bdi class="mono">{{ scope }}</bdi></details></footer></body></html>

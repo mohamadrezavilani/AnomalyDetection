@@ -13,6 +13,7 @@ from .config import WebError
 from .query import Cursors,filters,revision
 from .repository import Gateway
 from . import presentation as labels
+from .explorer import FIELDS as BEHAVIOR_FIELDS,behavior_view
 
 MESSAGES={
 "READ_TIMEOUT":"خواندن اطلاعات در مهلت این درخواست کامل نشد. بازهٔ نمایش را کوتاه و دوباره امتحان کنید.",
@@ -24,6 +25,11 @@ MESSAGES={
 "SUBMISSION_CONFLICT":"شناسهٔ ارسال قبلاً برای نظر دیگری استفاده شده است. پرونده را دوباره باز کنید.",
 "CSRF_INVALID":"اعتبار فرم تمام شده است. نظر ثبت نشد؛ صفحه را دوباره باز کنید.",
 "SOURCE_NOT_INITIALIZED":"منبع این نصب هنوز آماده نشده است.",
+"IP_SEARCH_INDEX_REQUIRED":"نمایهٔ جست‌وجوی IP هنوز آماده نیست. جست‌وجو با RequestID یا UserID در دسترس است.",
+"DATE_RANGE_INVALID":"زمان‌ها را به وقت تهران وارد کنید؛ پایان باید پس از شروع و بازه حداکثر ۳۰ روز باشد.",
+"REQUESTID_INVALID":"RequestID معتبر وارد کنید.",
+"USERID_INVALID":"UserID باید عدد صحیح مثبت با حداکثر مقدار Int64 باشد.",
+"IP_INVALID":"نشانی IP معتبر وارد کنید.",
 }
 
 
@@ -134,13 +140,54 @@ def create_app(config,connection,*,secret_key,gateway=None):
         except (ValueError,UnicodeDecodeError):raise WebError("JSON_INVALID") from None
         with backend.session(write=True) as reader:return jsonify(checked(reader.review(key,payload))),201
 
+    def bounded(value):
+        if len(canonical(value).encode())>config.response_bytes:raise WebError("RESPONSE_BUDGET",503)
+        return value
+
+    def explorer_page(require_user=False):
+        arguments(BEHAVIOR_FIELDS)
+        with backend.session() as reader:result=bounded(reader.behaviors(request.args,require_user=require_user))
+        q=result["filters"]
+        params={"from":q["start"],"to":q["end"],"request_id":q["request_id"],"user_id":q["user_id"],"ip":q["ip"],"scope":q["scope"]}
+        endpoint="users" if require_user else "behaviors"
+        nxt=url_for(endpoint,**params,cursor=result["next_cursor"]) if result["next_cursor"] else None
+        return render_template("behaviors.html",title="رفتارهای یک کاربر" if require_user else "رفتارهای ثبت‌شده",
+                               result=result,filters=q,next_url=nxt,user_search=require_user)
+
     @app.get("/")
+    def behaviors():
+        # Preserve links issued by the first UserID release, whose root was the
+        # cases list. New behavior searches use explicit from/to parameters.
+        if set(request.args)&{"date","days","state","service"}:
+            arguments(("date","days","user_id","service","state","cursor"))
+            return redirect(url_for("cases",**request.args),code=302)
+        return explorer_page()
+
+    @app.get("/users")
+    def users():return explorer_page(True)
+
+    @app.get("/signals")
+    def signals():
+        arguments(("date","days","user_id","service","cursor"))
+        with backend.session() as reader:result=bounded(reader.signals(request.args))
+        params={k:result["filters"][k] for k in ("date","days","user_id","service")}
+        nxt=url_for("signals",**params,cursor=result["next_cursor"]) if result["next_cursor"] else None
+        return render_template("signals.html",title="سیگنال‌های آنومالی",result=result,filters=result["filters"],next_url=nxt)
+
+    @app.get("/incidents")
+    def incidents():
+        arguments(("date","days","user_id","service","state","cursor","tab"))
+        params={k:v for k,v in request.args.items() if k!="tab"}
+        if request.args.get("tab")=="signals":params.pop("state",None)
+        return redirect(url_for("signals" if request.args.get("tab")=="signals" else "cases",**params),code=302)
+
     @app.get("/cases")
     def cases():
-        arguments(("date","days","user_id","service","state","cursor"));q=filters(request.args,config.source_scope)
+        arguments(("date","days","user_id","service","state","cursor"))
         with backend.session() as reader:
+            q=reader.html_case_filters(request.args)
             data=checked(reader.cases(q,request.args.get("cursor")));status=checked(reader.status())
-        params={k:v for k,v in request.args.items() if k!="cursor"}
+        params={k:getattr(q,k) for k in ("date","days","user_id","service","state")}
         nxt=url_for("cases",**params,cursor=data["next_cursor"]) if data["next_cursor"] else None
         return render_template("cases.html",title="پرونده‌های آنومالی",result=data["data"],status=status["data"],filters=q,next_url=nxt)
 
@@ -180,8 +227,9 @@ def create_app(config,connection,*,secret_key,gateway=None):
     def behavior(key):
         arguments(("revision",));pin=revision(request.args["revision"]) if "revision" in request.args else None
         with backend.session() as reader:result=checked(reader.behavior(key,pin))
-        return render_template("behavior.html",title="رفتار ثبت‌شده",result=result["data"])
+        return render_template("behavior.html",title="رفتار ثبت‌شده",result=result["data"],view=behavior_view(result["data"]["behavior"]))
 
+    @app.get("/status")
     @app.get("/readiness")
     def readiness():
         arguments(())
