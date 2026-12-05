@@ -184,7 +184,7 @@
     "userid_product/web/templates/feedback.html": "fd1ffa19fbfaed7e265c8d7c25493b4688bb3a390680d2062d76f1aa5c765a97",
     "userid_product/web/templates/readiness.html": "c9e48e3a38efdfca6f1ea2c0818c0e100a5861b619bd681cb96f72761837ee82",
     "userid_product/web/templates/signals.html": "dc479fee119f3d303461befa281e4a46ca6c7742117a3dd0c186198933bdd373",
-    "userid_product/web/templates/witnesses.html": "2bf2c8b74544cf896e17db5bdbe487856b5636d4aea131252609f7d016151064",
+    "userid_product/web/templates/witnesses.html": "1e3856ddb2fd54a86aa0e03393c55865432e9d438bce2ae195dc58a1a2b1b227",
     "userid_product/web/witnesses.py": "38f2c70deb5ca85e47f3eb8eaf33317bd538fd50695a696f6a3cd524508d2122"
   }
 }

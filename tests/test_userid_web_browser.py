@@ -137,6 +137,7 @@ class BrowserWeb(WebFixture,unittest.TestCase):
 
     def test_three_views_preserve_filters_and_open_exact_primary_witness_in_one_click(self):
         self.seed()
+        self.assertEqual(self.post(self.payload()).status_code,201)
         with self.browser() as page:
             page.goto('/incidents?tab=services&date='+DATE+'&days=7&user_id='+UID)
             nav=page.get_by_role('navigation',name='نماهای آنومالی')
@@ -187,3 +188,19 @@ class BrowserWeb(WebFixture,unittest.TestCase):
             expect(page.locator('main')).to_contain_text('repeat-bill-0040')
             expect(page.locator('main')).to_contain_text('000000000000000000000000000013')
             self.screenshot(page,'repeated-target-pinned-witnesses')
+
+    def test_dismissed_primary_is_replaced_by_valid_reason_through_its_witness(self):
+        self.seed()
+        self.assertEqual(self.post({**self.payload(),'verdict':'DISMISSED'}).status_code,201)
+        with self.browser() as page:
+            page.goto('/cases?view=all&date='+DATE+'&user_id='+UID)
+            row=page.locator('tr[data-case="'+self.case_key+'"]')
+            witness=row.locator('.primary-witness')
+            self.assertNotIn(self.finding['finding_key'],witness.get_attribute('href'))
+            reason=row.locator('td').nth(1).locator('strong').inner_text()
+            self.screenshot(page,'dismissed-reason-replaced')
+            witness.click()
+            expect(page.locator('h2').first).to_have_text(reason)
+            expect(page.locator('main')).to_contain_text('نسخهٔ شاهد')
+            expect(page.locator('main')).to_contain_text('G00000')
+            self.screenshot(page,'replacement-reason-pinned-witnesses')
