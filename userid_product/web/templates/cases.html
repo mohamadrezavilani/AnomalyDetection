@@ -1,19 +1,23 @@
 {% extends 'base.html' %}{% block content %}
-<section class="overview" aria-label="خلاصهٔ وضعیت"><div><span>آخرین پنجرهٔ دریافت‌شده</span><strong><bdi>{{ status.latest.end_ns|tehran if status.latest else 'دریافتی منتشر نشده' }}</bdi></strong></div>
-<div><span>وضعیت آخرین تحلیل</span><strong>{{ status.latest.freshness|state_label if status.latest else 'هنوز داده‌ای نیست' }}</strong></div>
-<div><span>پرونده در این صفحه</span><strong>{{ result['items']|length }}</strong></div></section>
-<form class="filters card" method="get" aria-label="فیلتر پرونده‌ها"><label>تا روز (میلادی، تهران)<input type="date" name="date" value="{{ filters.date }}" required></label>
+<form class="filters card" method="get" aria-label="فیلتر پرونده‌ها"><input type="hidden" name="view" value="{{ view }}"><label>تا روز (میلادی، تهران)<input type="date" name="date" value="{{ filters.date }}" required></label>
 <label>بازه<select name="days">{% for n in [1,3,7,30] %}<option value="{{ n }}" {{ 'selected' if n==filters.days }}>{{ n }} روز</option>{% endfor %}</select></label>
 <label>UserID<input name="user_id" value="{{ filters.user_id }}" inputmode="numeric" dir="ltr" maxlength="19" placeholder="شناسهٔ دقیق کاربر"></label>
-<label>خدمت<input name="service" value="{{ filters.service }}" dir="ltr" maxlength="160" placeholder="Services.v1/WaterBills"></label>
-<label>پرونده<select name="state">{% for key,label in [('OPEN','باز'),('ACTIVE','نیازمند بررسی'),('ACKNOWLEDGED','بررسی‌شده'),('RESOLVED','کنارگذاشته‌شده'),('ARCHIVED','یافته‌های پیشین'),('ALL','همه')] %}<option value="{{ key }}" {{ 'selected' if key==filters.state }}>{{ label }}</option>{% endfor %}</select></label>
-<button>نمایش</button></form>
-<p class="muted">نبود پرونده، عادی بودن همهٔ روش‌ها را اثبات نمی‌کند. <a href="{{ url_for('readiness') }}">آمادگی و پوشش تحلیل را ببینید.</a></p>
-<section class="card table-wrap"><table class="case-list"><thead><tr><th>موجودیت</th><th>چه چیزی غیرعادی است؟</th><th>پنجرهٔ تحلیل</th><th>بررسی و تازگی</th><th></th></tr></thead><tbody>
-{% for c in result['items'] %}<tr><td><strong><bdi>{{ c|entity_label }}</bdi></strong>{% if c.entity_type=='ACTOR' %}<small>نوع شناسه: {{ 'حساب' if c.identity.kind=='ACCOUNT' else 'مهمان' if c.identity.kind=='GUEST' else 'نامشخص' }}</small>{% endif %}</td>
-<td><strong>{{ c.preview.method|method_label }}</strong><small>مشاهده {{ c.preview.observed|metric }} · آستانه {{ c.preview.threshold|metric }} {{ c.preview.details.unit|unit_label }}</small><small>{{ c.current_count }} یافتهٔ جاری از {{ c.finding_count }} یافتهٔ پرونده</small></td>
-<td><time><bdi>{{ c.window_start_ns|tehran }}</bdi></time><small>تا <bdi>{{ c.window_end_ns|tehran }}</bdi></small></td><td><span class="badge {{ 'subtle' if c.state!='ACTIVE' else 'attention' }}">{{ c.state|state_label }}</span><small class="{{ 'warning-text' if c.freshness!='FRESH' }}">{{ c.freshness|state_label }}</small></td>
-<td><a class="button" href="{{ url_for('case_detail',key=c.case_key) }}">بررسی پرونده</a></td></tr>
-{% else %}<tr><td colspan="5" class="empty"><strong>پرونده‌ای با این فیلترها دیده نشد.</strong><p>بازه و وضعیت پرونده را بررسی کنید. کمبود سابقه و نبود داده در صفحهٔ آمادگی جدا مشخص‌اند.</p></td></tr>{% endfor %}</tbody></table></section>
+<label>API<input name="service" value="{{ filters.service }}" dir="ltr" maxlength="160" placeholder="Services.v1/WaterBills"></label>
+<label>پرونده<select name="state">{% for key,label in [('OPEN','باز'),('ACTIVE','نیازمند بررسی'),('ACKNOWLEDGED','بررسی‌شده'),('ALL','همهٔ پرونده‌های دارای دلیل جاری')] %}<option value="{{ key }}" {{ 'selected' if key==filters.state }}>{{ label }}</option>{% endfor %}</select></label><button>نمایش</button></form>
+<p class="muted">فهرست اصلی فقط تحلیل به‌روز با دلیل جاری و ردنشده را نشان می‌دهد. یک دلیل معتبر کافی است. نظر «مثبت کاذب» فقط به همان نسخه اعمال می‌شود. نبود پرونده، عادی بودن همهٔ روش‌ها را اثبات نمی‌کند. <a href="{{ url_for('readiness') }}">پوشش و صف تحلیل</a> · <a href="{{ signal_url }}">سیگنال‌ها</a> (بررسی تخصصی)</p>
+{% if view=='users' %}<p class="muted">پرونده‌های هر UserID کنار هم آمده‌اند. پروندهٔ صرفاً مبتنی بر IP در «همهٔ پرونده‌ها» دیده می‌شود؛ IP هویت یک کاربر نیست.</p>{% endif %}
+{% for group in result.groups %}
+<section class="card case-group" data-group="{{ group.group_key }}">
+{% if view!='all' %}<div class="toolbar"><h2><bdi>{{ group.group_key if view=='services' else 'UserID '+group.user_id }}</bdi></h2><span class="badge">{{ group.cases }} پرونده</span></div>{% endif %}
+<div class="table-wrap"><table class="case-list"><thead><tr><th>موجودیت و API</th><th>دلیل انتخاب پرونده</th><th>بازهٔ تشخیص</th><th>بررسی</th><th>شاهد همان نسخه</th></tr></thead><tbody>
+{% for c in group['items'] %}{% set f=c.primary %}<tr data-case="{{ c.case_key }}"><td><strong><bdi>{{ c|entity_label }}</bdi></strong>{% for s in c.services %}<small><bdi>{{ s|service_label }}</bdi></small>{% endfor %}{% if c.entity_type=='NETWORK' %}<small>IP مربوط: {% for ip in c.network_ips %}<bdi>{{ ip }}</bdi>{% else %}در شاهد قابل نمایش نیست{% endfor %}</small>{% endif %}</td>
+<td><strong>{{ f.method|method_label }}</strong><small>مشاهده {{ f.observed|metric }} · آستانه {{ f.threshold|metric }} {{ f.details.unit|unit_label }}</small><small>علت انتخاب: {{ 'تأیید کارشناس روی همین نسخه' if c.primary_verdict=='CONFIRMED' else 'یافتهٔ جاری، تحلیل به‌روز و ردنشده' }}</small>
+{% if f.details.operation_counts is defined %}{% set o=f.details.operation_counts %}<small>{{ o.requests }} درخواست · {{ o.access_denied }} رد دسترسی · {{ o.executed }} اجرا</small>{% endif %}<small>پوشش: {{ f.details.coverage_eligible }} از {{ f.details.coverage_total }}</small></td>
+<td><time><bdi>{{ (f.details.signal_start_ns if f.details.signal_start_ns is defined else f.window_start_ns)|tehran }}</bdi></time><small>تا <bdi>{{ (f.details.signal_end_ns if f.details.signal_end_ns is defined else f.window_end_ns)|tehran }}</bdi></small></td>
+<td><span class="badge {{ 'subtle' if c.state!='ACTIVE' else 'attention' }}">{{ c.state|state_label }}</span><small>{{ c.freshness|state_label }}</small></td>
+<td>{% if f.witnesses %}<a class="button primary-witness" href="{{ url_for('witnesses',key=c.case_key,finding_key=f.finding_key,revision=f.finding_revision) }}">هدف و درخواست‌های شاهد</a><small>{{ f.witnesses|length }} شاهد · نسخهٔ یافته {{ f.finding_revision }}</small>{% elif f.details.coverage_evidence is defined %}<details><summary>گواه پوشش افت تا صفر</summary><pre dir="ltr">{{ f.details.coverage_evidence|pretty }}</pre></details>{% else %}<small>شاهد درخواست ثبت نشده</small>{% endif %}<small><a href="{{ url_for('case_detail',key=c.case_key) }}">بررسی پرونده</a></small></td></tr>
+{% endfor %}</tbody></table></div>
+{% if group.cases>group['items']|length %}<p><a href="{{ group.more_url }}">همهٔ {{ group.cases }} پروندهٔ این گروه ←</a></p>{% endif %}</section>
+{% else %}<section class="card empty"><strong>پروندهٔ جاری و قابل بررسی با این فیلترها دیده نشد.</strong><p>پوشش داده، صف بازتحلیل و روش‌های فاقد سابقه را در <a href="{{ url_for('readiness') }}">وضعیت پردازش</a> ببینید. یافته‌های پیشین از لینک پرونده و بخش سیگنال‌ها قابل پیگیری‌اند.</p></section>{% endfor %}
 {% if next_url %}<div class="pagination"><a class="button" href="{{ next_url }}">صفحهٔ بعد</a></div>{% endif %}
 {% endblock %}

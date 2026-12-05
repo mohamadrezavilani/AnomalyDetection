@@ -77,7 +77,8 @@ def create_app(config,connection,*,secret_key,gateway=None):
         else:code,status="INTERNAL_ERROR",500
         ref=secrets.token_hex(4)
         logging.getLogger("userid.web").log(logging.ERROR if status>=500 else logging.INFO,
-            "web ref=%s endpoint=%s code=%s sqlstate=%s",ref,request.endpoint,code,getattr(exc,"sqlstate",None))
+            "web ref=%s endpoint=%s code=%s sqlstate=%s phase=%s elapsed_ms=%s",ref,request.endpoint,code,getattr(exc,"sqlstate",None),
+            getattr(exc,'read_phase','connection_or_render'),getattr(exc,'read_elapsed_ms',None))
         message=MESSAGES.get(code,"درخواست کامل نشد. پارامترها یا نسخهٔ صفحه را بررسی کنید.")
         if request.path.startswith("/api/"):
             return jsonify(api_version=API_VERSION,kind="error",source_scope=config.source_scope,
@@ -179,17 +180,29 @@ def create_app(config,connection,*,secret_key,gateway=None):
         arguments(("date","days","user_id","service","state","cursor","tab"))
         params={k:v for k,v in request.args.items() if k!="tab"}
         if request.args.get("tab")=="signals":params.pop("state",None)
+        else:
+            tab=request.args.get('tab','services')
+            if tab not in ('services','sessions','users','cases'):raise WebError('CASE_VIEW_INVALID')
+            params['view']={'services':'services','sessions':'users','users':'users','cases':'all'}[tab]
         return redirect(url_for("signals" if request.args.get("tab")=="signals" else "cases",**params),code=302)
 
     @app.get("/cases")
     def cases():
-        arguments(("date","days","user_id","service","state","cursor"))
+        arguments(("date","days","user_id","service","state","cursor","view"))
+        view=request.args.get('view','services')
         with backend.session() as reader:
             q=reader.html_case_filters(request.args)
-            data=checked(reader.cases(q,request.args.get("cursor")));status=checked(reader.status())
+            data=bounded(reader.case_browser(q,view,request.args.get('cursor')))
         params={k:getattr(q,k) for k in ("date","days","user_id","service","state")}
-        nxt=url_for("cases",**params,cursor=data["next_cursor"]) if data["next_cursor"] else None
-        return render_template("cases.html",title="پرونده‌های آنومالی",result=data["data"],status=status["data"],filters=q,next_url=nxt)
+        nxt=url_for("cases",**params,view=view,cursor=data["next_cursor"]) if data["next_cursor"] else None
+        links={v:url_for('cases',**params,view=v) for v in ('services','users','all')}
+        for group in data['groups']:
+            more=dict(params)
+            if view=='services':more['service']=group['group_key']
+            if view=='users':more['user_id']=group['user_id']
+            group['more_url']=url_for('cases',**more,view='all')
+        return render_template("cases.html",title="پرونده‌های آنومالی",result=data,filters=q,next_url=nxt,view=view,view_links=links,
+                               signal_url=url_for('signals',**{k:v for k,v in params.items() if k!='state'}))
 
     @app.get("/cases/<key>")
     def case_detail(key):
@@ -219,9 +232,11 @@ def create_app(config,connection,*,secret_key,gateway=None):
     @app.get("/cases/<key>/findings/<finding_key>/witnesses")
     def witnesses(key,finding_key):
         arguments(("revision","cursor"));pin=revision(request.args.get("revision"))
-        with backend.session() as reader:result=checked(reader.witnesses(key,finding_key,pin,request.args.get("cursor")))
+        with backend.session() as reader:
+            result=checked(reader.witnesses(key,finding_key,pin,request.args.get("cursor")))
+            finding=reader.witness_finding
         nxt=url_for("witnesses",key=key,finding_key=finding_key,revision=pin,cursor=result["next_cursor"]) if result["next_cursor"] else None
-        return render_template("witnesses.html",title="درخواست‌های شاهد",key=key,result=result["data"],next_url=nxt)
+        return render_template("witnesses.html",title="درخواست‌های شاهد",key=key,result=result["data"],finding=finding,next_url=nxt,behavior_view=behavior_view)
 
     @app.get("/behaviors/<key>")
     def behavior(key):

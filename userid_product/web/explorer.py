@@ -20,6 +20,11 @@ ZONE = ZoneInfo("Asia/Tehran")
 FIELDS = ("request_id", "user_id", "ip", "from", "to", "scope", "cursor")
 IP_INDEX = "userid_web_ip_values"
 IP_EXPRESSION = "jsonb_path_query_array(body::jsonb, '$.observations.request_context.values.ip[*].value'::jsonpath)"
+# Keep these exact expressions shared by queries and optional partial indexes.
+ATTEMPT = "(body->'observations'->'attempt'->>'kind') = ANY (ARRAY['ACCESS_DENIED','RATE_LIMIT','INVALID_SESSION'])"
+DESTINATION = """CASE WHEN ("""+ATTEMPT+""") THEN NULLIF(body->'observations'->'attempt'->>'requested_service','')
+ ELSE COALESCE(NULLIF(body->>'service_key',''),NULLIF(body->>'api','')) END"""
+UNKNOWN = '('+DESTINATION+') IS NULL'
 
 
 def ip_index_ready(reader):
@@ -90,7 +95,12 @@ def operation(body):
     role="attempts" if attempt else "meaningful" if meaningful else body.get("operation_role","unknown")
     label=("تلاش ردشده" if attempt else "درخواست ناتمام" if body.get("state")!="COMPLETE" else
            "عملیات خدمت" if meaningful else "عملیات پشتیبانی" if role in ("support","system") else "خدمت نامعلوم")
-    return dict(service=attempt.get("requested_service") or body.get("service_key"),
+    registered=body.get('api')
+    destination=attempt.get('requested_service') if attempt else (body.get('service_key') or registered)
+    executed=(body.get('service_key') if not attempt and body.get('state')=='COMPLETE'
+              and body.get('features',{}).get('service_eligible') else None)
+    if not attempt and not meaningful and destination:label='نقش عملیات نامعلوم' if role=='unknown' else label
+    return dict(service=destination,registered_api=registered,requested_service=attempt.get('requested_service'),executed_service=executed,
                 role=role,label=label,
                 attempt_kind=attempt.get("kind"))
 
@@ -105,6 +115,19 @@ def behavior_view(body):
 
 
 class Explorer:
+    def range_coverage(self,start,end):
+        if not start:return None
+        five=300_000_000_000;low=int(start)//five*five;high=(int(end)+five-1)//five*five
+        self.read_phase='coverage'
+        row=self.one("""SELECT count(*) AS windows,count(*) FILTER(WHERE certificate->>'complete'='true') AS complete_windows,
+            COALESCE(sum((certificate->>'source_records')::bigint),0) AS raw_documents
+            FROM userid.windows WHERE source_scope=%s AND start_ns>=%s AND start_ns<%s""",(self.scope,low,high))
+        row['expected_windows']=(high-low)//five
+        row['raw_documents']=int(row['raw_documents'])
+        row['status']='NO_COVERAGE' if not row['windows'] else 'COMPLETE' if row['complete_windows']==row['expected_windows'] else 'PARTIAL'
+        row['source_finality']='NOT_ESTABLISHED'
+        return row
+
     def latest_data_ns(self):
         row = self.one("SELECT start_ns FROM userid.windows WHERE source_scope=%s ORDER BY start_ns DESC LIMIT 1", (self.scope,))
         if row: return row["start_ns"]
@@ -138,19 +161,25 @@ class Explorer:
         if q.ip:
             if not ip_index_ready(self): raise WebError("IP_SEARCH_INDEX_REQUIRED", 503)
             where.append(IP_EXPRESSION+" @> %s::jsonb"); params.append(json.dumps([q.ip]))
-        attempt = "b.body->'observations'->'attempt' IS NOT NULL AND b.body->'observations'->>'attempt' IS NOT NULL"
+        attempt = ATTEMPT.replace('body','b.body')
         # Meaningful includes bound refusals, as in the old Viewer; their role
         # is displayed explicitly and never counted as a successful execution.
         if q.scope == "attempts": where.append("("+attempt+")")
         elif q.scope == "meaningful":
             where += ["(b.body->>'operation_role' IN ('business','user_management') OR b.body->'observations'->'attempt'->>'requested_service' IS NOT NULL)"]
         elif q.scope == "unknown":
-            where += ["b.body->>'operation_role'='unknown'", "b.body->'observations'->'attempt'->>'requested_service' IS NULL"]
+            where += [UNKNOWN.replace('body','b.body')]
+        if q.scope in ('attempts','unknown') and q.start_ns:
+            # Redundant timestamp range exposes the small partial index while
+            # retaining logical-window fallback for incomplete requests.
+            where.append('(b.occurred_at_ns IS NULL OR (b.occurred_at_ns>=%s AND b.occurred_at_ns<%s))')
+            params += [int(q.start_ns),int(q.end_ns)]
         if pos is not None:
             if not isinstance(pos, list) or len(pos) != 3: raise WebError("CURSOR_INVALID")
             nanoseconds(pos[0]); nanoseconds(pos[1]); exact_key(pos[2])
             where.append("(r.logical_window_ns,COALESCE(b.occurred_at_ns,r.logical_window_ns),r.behavior_key)<(%s,%s,%s)")
             params += [int(pos[0]), int(pos[1]), pos[2]]
+        self.read_phase='key_search'
         rows = self.many("""SELECT r.behavior_key,r.logical_window_ns,
             COALESCE(b.occurred_at_ns,r.logical_window_ns) AS sort_ns
             FROM userid.requests r JOIN userid.behaviors b USING(source_scope,behavior_key)
@@ -158,18 +187,21 @@ class Explorer:
             COALESCE(b.occurred_at_ns,r.logical_window_ns) DESC,r.behavior_key DESC LIMIT %s""",
             params+[self.config.page_size+1])
         visible = rows[:self.config.page_size]
+        self.read_phase='detail_fetch'
         bodies = self.many("""SELECT behavior_key,json_build_object('user_id',body->'identity'->'user_id',
             'status',body->'identity'->'status','kind',body->'identity'->'kind') AS identity,body->'result' AS result,
             json_build_object('request_context',body->'observations'->'request_context',
             'attempt',body->'observations'->'attempt') AS observations,body->>'request_id' AS request_id,
             body->>'api' AS api,body->>'service_key' AS service_key,body->>'operation_role' AS operation_role,
             body->>'occurred_at_ns' AS occurred_at_ns,body->>'state' AS state,body->'quality' AS quality,
+            json_build_object('service_eligible',body->'features'->'service_eligible') AS features,
             body->'features'->'input'->>'status' AS input_status,body->'features'->'output'->>'status' AS output_status
             FROM userid.behaviors WHERE source_scope=%s AND behavior_key=ANY(%s)""",
             (self.scope, [r["behavior_key"] for r in visible])) if visible else []
         mapped = {r["behavior_key"]: dict(r, view=behavior_view(r)) for r in bodies}
         nxt = self.cursors.encode(ctx, [str(visible[-1]["logical_window_ns"]), str(visible[-1]["sort_ns"]), visible[-1]["behavior_key"]]) if len(rows)>len(visible) else None
-        return dict(items=[mapped[r["behavior_key"]] for r in visible], filters=asdict(q), next_cursor=nxt, user_required=False)
+        coverage=self.range_coverage(q.start_ns,q.end_ns)
+        return dict(items=[mapped[r["behavior_key"]] for r in visible], filters=asdict(q), next_cursor=nxt, user_required=False,coverage=coverage)
 
     def signals(self, args):
         """Page current persisted findings. NORMAL decisions are health counts,

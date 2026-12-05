@@ -12,7 +12,8 @@ import unittest
 from werkzeug.serving import make_server
 from playwright.sync_api import sync_playwright,expect
 from .userid_web_fixtures import WebFixture,UID,DATE
-from .userid_storage_fixtures import hit
+from .userid_storage_fixtures import hit,T,FIVE
+from userid_product.analysis.runner import run_one
 
 
 class BrowserWeb(WebFixture,unittest.TestCase):
@@ -133,3 +134,73 @@ class BrowserWeb(WebFixture,unittest.TestCase):
             form.locator("button").click()
             expect(page.locator("main")).to_contain_text("نظر ثبت نشد")
             self.assertEqual(self.db.conn.execute("SELECT count(*) AS n FROM userid.feedback WHERE source_scope=%s",(self.scope,)).fetchone()["n"],0)
+
+    def test_three_views_preserve_filters_and_open_exact_primary_witness_in_one_click(self):
+        self.seed()
+        self.assertEqual(self.post(self.payload()).status_code,201)
+        with self.browser() as page:
+            page.goto('/incidents?tab=services&date='+DATE+'&days=7&user_id='+UID)
+            nav=page.get_by_role('navigation',name='نماهای آنومالی')
+            expect(nav.locator('a[aria-current="page"]')).to_have_text('خدمت‌ها')
+            expect(page.locator('main')).to_contain_text('Services.v1/WaterBills')
+            self.assertNotIn('استعلام قبض آب',page.locator('main').inner_text())
+            self.screenshot(page,'anomalies-services')
+            nav.get_by_role('link',name='کاربران (UserID)',exact=True).click()
+            expect(page).to_have_url(__import__('re').compile('view=users'))
+            expect(page.locator('[name="date"]')).to_have_value(DATE)
+            expect(page.locator('[name="days"]')).to_have_value('7')
+            expect(page.locator('[name="user_id"]')).to_have_value(UID)
+            self.screenshot(page,'anomalies-users')
+            nav.get_by_role('link',name='همهٔ پرونده‌ها',exact=True).click()
+            self.screenshot(page,'anomalies-all')
+            link=page.locator('tr[data-case="'+self.case_key+'"] .primary-witness')
+            href=link.get_attribute('href')
+            self.assertIn('/findings/',href);self.assertIn('revision=',href)
+            link.click()
+            expect(page.locator('main')).to_contain_text('هدف تأییدشده در ورودی')
+            expect(page.locator('main')).to_contain_text('نسخهٔ شاهد')
+            expect(page.locator('main')).to_contain_text('کد گزارش‌شدهٔ API')
+            self.screenshot(page,'primary-pinned-witnesses')
+
+    def test_repeated_bill_card_opens_repeated_target_and_requestids(self):
+        self.warm();self.at=T+12*FIVE;rows=[]
+        for n in range(104):
+            rid=5000+n;value='repeat-bill-0040' if n<40 else 'single-bill-'+str(n)
+            rows += [hit(UID,rid=rid,doc=str(rid)+'-root',start=self.at),
+                     hit(UID,rid=rid,doc=str(rid)+'-input',start=self.at,message='Input:{"Parameters":{"Identifier":"'+value+'"}}')]
+        self.publish(rows,start=self.at);run_one(self.repo,self.scope)
+        cases=self.client.get('/api/v1/cases?date='+DATE+'&user_id='+UID).get_json()['data']['items']
+        found=None
+        for c in cases:
+            detail=self.client.get('/api/v1/cases/'+c['case_key']).get_json()['data']
+            for item in detail['findings']:
+                if item['finding']['method']=='repeated_target':found=(c,item['finding']);break
+            if found:break
+        self.assertIsNotNone(found);c,f=found
+        self.case_key=c['case_key'];self.finding=f
+        self.assertEqual(self.post({**self.payload(),'finding_key':f['finding_key'],'finding_revision':f['finding_revision']}).status_code,201)
+        with self.browser() as page:
+            page.goto('/cases?view=all&date='+DATE+'&user_id='+UID)
+            row=page.locator('tr[data-case="'+self.case_key+'"]')
+            expect(row).to_contain_text('تکرار یک هدف')
+            expect(row).to_contain_text('40')
+            row.locator('.primary-witness').click()
+            expect(page.locator('main')).to_contain_text('repeat-bill-0040')
+            expect(page.locator('main')).to_contain_text('000000000000000000000000000013')
+            self.screenshot(page,'repeated-target-pinned-witnesses')
+
+    def test_dismissed_primary_is_replaced_by_valid_reason_through_its_witness(self):
+        self.seed()
+        self.assertEqual(self.post({**self.payload(),'verdict':'DISMISSED'}).status_code,201)
+        with self.browser() as page:
+            page.goto('/cases?view=all&date='+DATE+'&user_id='+UID)
+            row=page.locator('tr[data-case="'+self.case_key+'"]')
+            witness=row.locator('.primary-witness')
+            self.assertNotIn(self.finding['finding_key'],witness.get_attribute('href'))
+            reason=row.locator('td').nth(1).locator('strong').inner_text()
+            self.screenshot(page,'dismissed-reason-replaced')
+            witness.click()
+            expect(page.locator('h2').first).to_have_text(reason)
+            expect(page.locator('main')).to_contain_text('نسخهٔ شاهد')
+            expect(page.locator('main')).to_contain_text('G00000')
+            self.screenshot(page,'replacement-reason-pinned-witnesses')

@@ -1,7 +1,6 @@
 """Operator labels and explanations; no scores are presented as probabilities."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from compact_behavior.services import operation_label
 
 METHODS={
 "actor_rate":"حجم درخواست‌های کاربر","service_rate":"حجم درخواست‌های خدمت","service_mix":"ترکیب خدمت‌ها",
@@ -39,7 +38,7 @@ def metric(value):
 
 def service_label(service):
     if service=="__source_userid_population__":return "جمعیت کل منبع"
-    return operation_label(service) if service else "الگوی کلی موجودیت"
+    return service if service else "الگوی کلی موجودیت"
 
 
 def entity_label(summary):
@@ -49,6 +48,7 @@ def entity_label(summary):
 
 
 def explain(preview):
+    if preview is None:return "یافتهٔ جاریِ ردنشده‌ای برای نمایش به‌عنوان دلیل اصلی وجود ندارد."
     label=METHODS.get(preview["method"],preview["method"])
     observed,threshold=metric(preview["observed"]),metric(preview["threshold"])
     unit=UNITS.get(preview["details"]["unit"],preview["details"]["unit"])

@@ -58,6 +58,33 @@ def _identity(conn,scope,finding):
     return out
 
 
+def _project_case(conn,scope,start,analysis_revision,ck,rows):
+    current=[r for r in rows if r["is_current"] and r["body"]["status"]=="ANOMALY"]
+    eligible=[r for r in current if r["verdict"]!="DISMISSED"]
+    eligible.sort(key=lambda r:(r["verdict"]!="CONFIRMED",r["finding_key"]))
+    first=(eligible or current or rows)[0]["body"]
+    confirmed=sum(r["verdict"]=="CONFIRMED" for r in current)
+    dismissed=sum(r["verdict"]=="DISMISSED" for r in current)
+    found_services=sorted({s for r in eligible for s in services(r["body"])})
+    preview={k:first[k] for k in ("method","observed","threshold","reason_code","service_key","dimension","details")}
+    ident=_identity(conn,scope,first)
+    values=(scope,ck,start,first["entity_type"],first["entity_key"],first["actor_key"],first["model_version"],analysis_revision,
+            len(current),len(rows),confirmed,dismissed,state(len(current),confirmed,dismissed),Json(preview),Json(ident),
+            found_services,int(first["analyzed_at_ns"]))
+    conn.execute("""INSERT INTO userid.case_index VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT(source_scope,case_key) DO UPDATE SET analysis_revision=excluded.analysis_revision,
+        current_count=excluded.current_count,total_count=excluded.total_count,confirmed_count=excluded.confirmed_count,
+        dismissed_count=excluded.dismissed_count,review_state=excluded.review_state,preview=excluded.preview,
+        identity=excluded.identity,services=excluded.services,updated_at_ns=excluded.updated_at_ns""",values)
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO userid.case_findings VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
+                        [(scope,ck,r["finding_key"]) for r in rows])
+    conn.execute("DELETE FROM userid.case_services WHERE source_scope=%s AND case_key=%s",(scope,ck))
+    if found_services:
+        with conn.cursor() as cur:
+            cur.executemany("INSERT INTO userid.case_services VALUES(%s,%s,%s,%s)",[(scope,s,start,ck) for s in found_services])
+
+
 def project_window(conn,scope,start,analysis_revision):
     if not installed(conn):return
     records=conn.execute("""SELECT f.finding_key,f.body,f.is_current,v.verdict
@@ -76,28 +103,7 @@ def project_window(conn,scope,start,analysis_revision):
         if f["status"]!="ANOMALY" and old is None:continue
         grouped[old["case_key"] if old else case_key(scope,f)].append(row)
     for ck,rows in grouped.items():
-        current=[r for r in rows if r["is_current"] and r["body"]["status"]=="ANOMALY"]
-        first=(current or rows)[0]["body"]
-        confirmed=sum(r["verdict"]=="CONFIRMED" for r in current)
-        dismissed=sum(r["verdict"]=="DISMISSED" for r in current)
-        found_services=sorted({s for r in (current or rows) for s in services(r["body"])})
-        preview={k:first[k] for k in ("method","observed","threshold","reason_code","service_key","dimension","details")}
-        ident=_identity(conn,scope,first)
-        values=(scope,ck,start,first["entity_type"],first["entity_key"],first["actor_key"],first["model_version"],analysis_revision,
-                len(current),len(rows),confirmed,dismissed,state(len(current),confirmed,dismissed),Json(preview),Json(ident),
-                found_services,int(first["analyzed_at_ns"]))
-        conn.execute("""INSERT INTO userid.case_index VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT(source_scope,case_key) DO UPDATE SET analysis_revision=excluded.analysis_revision,
-            current_count=excluded.current_count,total_count=excluded.total_count,confirmed_count=excluded.confirmed_count,
-            dismissed_count=excluded.dismissed_count,review_state=excluded.review_state,preview=excluded.preview,
-            identity=excluded.identity,services=excluded.services,updated_at_ns=excluded.updated_at_ns""",values)
-        with conn.cursor() as cur:
-            cur.executemany("INSERT INTO userid.case_findings VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-                            [(scope,ck,r["finding_key"]) for r in rows])
-        conn.execute("DELETE FROM userid.case_services WHERE source_scope=%s AND case_key=%s",(scope,ck))
-        if found_services:
-            with conn.cursor() as cur:
-                cur.executemany("INSERT INTO userid.case_services VALUES(%s,%s,%s,%s)",[(scope,s,start,ck) for s in found_services])
+        _project_case(conn,scope,start,analysis_revision,ck,rows)
     conn.execute("""INSERT INTO userid.case_projection_windows VALUES(%s,%s,%s,2)
         ON CONFLICT(source_scope,window_ns) DO UPDATE SET analysis_revision=excluded.analysis_revision,projection_version=2""",(scope,start,analysis_revision))
     advance(conn,scope)
@@ -105,14 +111,18 @@ def project_window(conn,scope,start,analysis_revision):
 
 def feedback_changed(conn,scope,key,revision,before,after):
     if not installed(conn):return
-    row=conn.execute("""SELECT c.case_key,c.current_count,c.confirmed_count,c.dismissed_count,f.revision,f.is_current,f.body->>'status' AS status
+    row=conn.execute("""SELECT c.case_key,c.window_ns,c.analysis_revision,c.current_count,c.confirmed_count,c.dismissed_count,f.revision,f.is_current,f.body->>'status' AS status
         FROM userid.case_findings m JOIN userid.case_index c USING(source_scope,case_key)
         JOIN userid.findings f USING(source_scope,finding_key) WHERE m.source_scope=%s AND m.finding_key=%s""",(scope,key)).fetchone()
     if row and row["is_current"] and row["status"]=="ANOMALY" and row["revision"]==revision:
-        confirmed=row["confirmed_count"]+int(after=="CONFIRMED")-int(before=="CONFIRMED")
-        dismissed=row["dismissed_count"]+int(after=="DISMISSED")-int(before=="DISMISSED")
-        conn.execute("""UPDATE userid.case_index SET confirmed_count=%s,dismissed_count=%s,review_state=%s
-            WHERE source_scope=%s AND case_key=%s""",(confirmed,dismissed,state(row["current_count"],confirmed,dismissed),scope,row["case_key"]))
+        records=conn.execute("""SELECT f.finding_key,f.body,f.is_current,v.verdict
+            FROM userid.case_findings m JOIN userid.findings f USING(source_scope,finding_key)
+            LEFT JOIN LATERAL(SELECT verdict FROM userid.feedback v WHERE v.source_scope=f.source_scope
+                AND v.finding_key=f.finding_key AND v.finding_revision=f.revision ORDER BY feedback_id DESC LIMIT 1) v ON true
+            WHERE m.source_scope=%s AND m.case_key=%s ORDER BY f.finding_key LIMIT %s""",
+            (scope,row['case_key'],MAX_WINDOW_FINDINGS+1)).fetchall()
+        if len(records)>MAX_WINDOW_FINDINGS:raise StorageError('READ_MODEL_WINDOW_BUDGET')
+        _project_case(conn,scope,row['window_ns'],row['analysis_revision'],row['case_key'],records)
     advance(conn,scope)
 
 
