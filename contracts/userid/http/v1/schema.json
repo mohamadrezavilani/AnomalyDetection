@@ -253,7 +253,7 @@
           ]
         },
         "preview": {
-          "$ref": "#/$defs/Preview"
+          "anyOf": [{"$ref": "#/$defs/Preview"}, {"type": "null"}]
         },
         "freshness": {
           "$ref": "#/$defs/Freshness"

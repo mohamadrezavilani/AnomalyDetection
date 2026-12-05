@@ -15,6 +15,7 @@ from .config import WebError
 from .query import exact_key,revision,VERDICTS
 from .presentation import explain,entity_label
 from .explorer import Explorer
+from .case_browser import CaseBrowser,eligible,FRESH
 
 
 CASE_COLUMNS="""c.*,w.revision AS window_revision,w.dirty_version,w.acked_version,
@@ -58,20 +59,26 @@ class Gateway:
         finally:db.close()
 
 
-class Reader(Explorer):
+class Reader(Explorer,CaseBrowser):
     def __init__(self,database,config,cursors):
         self.database=database;self.conn=database.conn;self.config=config;self.cursors=cursors
         self.scope=config.source_scope;self.deadline=time.monotonic()+config.read_budget_ms/1000
         if not self.one("SELECT to_regclass('userid.case_index') AS name")["name"]:raise WebError("READ_MODEL_MIGRATION_REQUIRED",503)
 
     def execute(self,sql,args=()):
+        began=time.monotonic()
+        phase=getattr(self,'read_phase','metadata')
         remaining=int((self.deadline-time.monotonic())*1000)
-        if remaining<1:raise WebError("READ_TIMEOUT",503)
+        if remaining<1:
+            exc=WebError("READ_TIMEOUT",503);exc.read_phase=phase;exc.read_elapsed_ms=0;raise exc
         # Transaction-local for reads; the write transaction also sets its own
         # budget. The source lock and write must not be retried with old input.
         local=self.conn.info.transaction_status.name!="IDLE"
         self.conn.execute("SELECT set_config('statement_timeout',%s,%s)",(str(remaining),local))
-        return self.conn.execute(sql,args)
+        try:return self.conn.execute(sql,args)
+        except Exception as exc:
+            exc.read_phase=phase;exc.read_elapsed_ms=round((time.monotonic()-began)*1000,1)
+            raise
 
     def one(self,sql,args=()):return self.execute(sql,args).fetchone()
     def many(self,sql,args=()):return self.execute(sql,args).fetchall()
@@ -123,11 +130,13 @@ class Reader(Explorer):
     def cases(self,filters,cursor=None):
         self.ensure_ready(filters)
         ctx=self.context("cases",asdict(filters));params=[self.scope,int(filters.start_ns),int(filters.end_ns)];where=[]
-        if filters.state=="OPEN":where.append("c.review_state IN ('ACTIVE','ACKNOWLEDGED')")
+        if filters.state=="OPEN":
+            where += ["c.review_state IN ('ACTIVE','ACKNOWLEDGED')",eligible(),FRESH]
+            params += [self.config.model_version,self.config.model_version,self.config.summary_version]
         elif filters.state!="ALL":where.append("c.review_state=%s");params.append(filters.state)
         if filters.actor_key:where.append("c.actor_key=%s");params.append(filters.actor_key)
         if filters.service:
-            where.append("EXISTS(SELECT 1 FROM userid.case_services s WHERE s.source_scope=c.source_scope AND s.case_key=c.case_key AND s.service_key=%s AND s.window_ns=c.window_ns)");params.append(filters.service)
+            where.append(eligible(True));params.append(filters.service)
         if cursor:
             pos=self.cursors.decode(cursor,ctx)
             if not isinstance(pos,list) or len(pos)!=2:raise WebError("CURSOR_INVALID")
@@ -137,7 +146,7 @@ class Reader(Explorer):
         rows=self.many(f"""SELECT {CASE_COLUMNS} FROM userid.case_index c {CASE_JOINS}
             WHERE c.source_scope=%s AND c.window_ns>=%s AND c.window_ns<%s {clause}
             ORDER BY c.window_ns DESC,c.case_key DESC LIMIT %s""",params+[self.config.page_size+1])
-        visible=rows[:self.config.page_size]
+        visible=self.primary_rows(rows[:self.config.page_size],filters.service)
         nxt=self.cursors.encode(ctx,[str(visible[-1]["window_ns"]),visible[-1]["case_key"]]) if len(rows)>len(visible) else None
         return self.envelope("case_list",dict(items=[summary(r,self.config) for r in visible],filters=asdict(filters)),nxt)
 
@@ -148,16 +157,19 @@ class Reader(Explorer):
         marker=self.one("SELECT analysis_revision,projection_version FROM userid.case_projection_windows WHERE source_scope=%s AND window_ns=%s",(self.scope,row["window_ns"]))
         actual=self.one("SELECT revision FROM userid.analysis_windows WHERE source_scope=%s AND start_ns=%s",(self.scope,row["window_ns"]))
         if marker is None or marker["analysis_revision"]!=actual["revision"] or marker["projection_version"]!=2:raise WebError("READ_MODEL_REBUILD_REQUIRED",503)
-        return row
+        return self.primary_rows([row])[0]
 
     def finding_rows(self,key,limit,position=None):
         params=[self.scope,key];clause=""
-        active="(f.is_current AND f.body->>'status'='ANOMALY')"
+        active="(f.is_current AND f.body->>'status'='ANOMALY' AND v.verdict IS DISTINCT FROM 'DISMISSED')"
         if position is not None:
             if not isinstance(position,list) or len(position)!=2 or type(position[0]) is not bool:raise WebError("CURSOR_INVALID")
             exact_key(position[1]);clause=f" AND ({active},f.finding_key)<(%s,%s)";params += position
         return self.many(f"""SELECT f.body,f.is_current,{active} AS active FROM userid.case_findings m
-            JOIN userid.findings f USING(source_scope,finding_key) WHERE m.source_scope=%s AND m.case_key=%s {clause}
+            JOIN userid.findings f USING(source_scope,finding_key)
+            LEFT JOIN LATERAL(SELECT verdict FROM userid.feedback v WHERE v.source_scope=f.source_scope
+                AND v.finding_key=f.finding_key AND v.finding_revision=f.revision ORDER BY feedback_id DESC LIMIT 1) v ON true
+            WHERE m.source_scope=%s AND m.case_key=%s {clause}
             ORDER BY {active} DESC,f.finding_key DESC LIMIT %s""",params+[limit])
 
     def case(self,key,cursor=None):
@@ -201,7 +213,8 @@ class Reader(Explorer):
         f=self.one("""SELECT h.body FROM userid.case_findings m JOIN userid.finding_history h USING(source_scope,finding_key)
             WHERE m.source_scope=%s AND m.case_key=%s AND m.finding_key=%s AND h.revision=%s""",(self.scope,key,finding_key,pin))
         if f is None:raise WebError("FINDING_REVISION_NOT_FOUND",404)
-        body=f["body"];ctx=dict(resource="pinned_witnesses",scope=self.scope,instance=self.config.instance_id,
+        body=f["body"];self.witness_finding=body
+        ctx=dict(resource="pinned_witnesses",scope=self.scope,instance=self.config.instance_id,
             case_key=key,finding_key=finding_key,revision=pin,fingerprint=digest(body["witnesses"]))
         offset=self.cursors.decode(cursor,ctx) if cursor else 0
         if type(offset) is not int or not 0<=offset<=64:raise WebError("CURSOR_INVALID")

@@ -73,6 +73,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      P24_USERID_QUERY_REPORT: artifacts/behavior-filter-profile.json
       P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_ci user=p24_userid_test_owner password=test-only-userid-ci'
     steps:
       - uses: actions/checkout@v4
@@ -87,3 +88,9 @@ jobs:
         run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg tests.test_expiry_lookup_pg tests.test_expiry_lookup_scale_pg
       - name: Verify preserved legacy runtime bytes
         run: python -B -c "from compact_product.version import verify; print(verify())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: behavior-query-profile-pg${{ matrix.postgres }}
+          path: artifacts/behavior-filter-profile.json
+          if-no-files-found: warn

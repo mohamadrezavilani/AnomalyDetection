@@ -85,7 +85,11 @@ def inspect(cfg, date, reference):
             try: return super().execute(sql, args)
             finally: self.timings.append(dict(phase=label, seconds=round(time.monotonic()-began, 6)))
 
-    out = dict(status='READ_ONLY_USERID_WEB_PROFILE', date=date, timezone='Asia/Tehran',
+    from userid_product.runtime import BUILD
+    from userid_product.web import explorer
+    out = dict(status='READ_ONLY_USERID_WEB_PROFILE', runtime_build=BUILD,
+        unknown_definition='DESTINATION_ABSENT' if hasattr(explorer,'DESTINATION') else 'UNKNOWN_ROLE_WITHOUT_REQUESTED_DESTINATION',
+        date=date, timezone='Asia/Tehran',
         page_budget_ms=web.read_budget_ms, diagnostic_statement_budget_ms=20000,
         database_mutated=False, workers_changed=False, tasks_changed=False, source_attempt_consumed=False,
         elasticsearch_contacted=False, private_contents_printed=False,

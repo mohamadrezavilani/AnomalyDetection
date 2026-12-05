@@ -366,3 +366,211 @@ class ExplorerWeb(WebFixture,unittest.TestCase):
         self.assertEqual(signals.status_code,200,signals.data[:200])
         self.assertIn('/cases/'+self.case_key,signals.get_data(as_text=True))
         self.assertEqual(self.client.get('/status').status_code,200)
+
+
+class OperatorViews(WebFixture,unittest.TestCase):
+    def browser_result(self,view='services',**changes):
+        values=dict(date=DATE,state='ALL',**changes)
+        with self.app.extensions['userid_gateway'].session() as reader:
+            return reader.case_browser(filters(values,self.scope),view)
+
+    def test_three_distinct_views_legacy_filters_and_primary_witness_link(self):
+        self.seed()
+        for tab,view in [('services','services'),('sessions','users'),('cases','all')]:
+            r=self.client.get('/incidents',query_string=dict(tab=tab,date=DATE,days='7',user_id=UID,service='Services.v1/WaterBills'))
+            from urllib.parse import urlparse,parse_qs
+            q=parse_qs(urlparse(r.location).query)
+            self.assertEqual(q['view'],[view]);self.assertEqual(q['date'],[DATE]);self.assertEqual(q['days'],['7'])
+            self.assertEqual(q['user_id'],[UID]);self.assertEqual(q['service'],['Services.v1/WaterBills'])
+            page=self.client.get(r.location);self.assertEqual(page.status_code,200,page.data)
+            self.assertIn('هدف و درخواست‌های شاهد',page.get_data(as_text=True))
+        self.assertIn('view="services"',self.client.get('/cases?date='+DATE).get_data(as_text=True).replace('name="view" value=', 'view='))
+        self.assertTrue(all(g['group_key'].startswith('Services.') for g in self.browser_result()['groups']))
+        users=self.browser_result('users')['groups'];self.assertEqual([g['user_id'] for g in users],[UID])
+        self.assertEqual(self.client.get('/cases?view=invalid').status_code,400)
+
+    def test_multiple_cases_group_by_user_and_do_not_lose_group_pagination(self):
+        self.seed()
+        at=self.at+FIVE
+        self.publish(self.rows(30,start=at,unique=True,first=6000),start=at);run_one(self.repo,self.scope)
+        groups=self.browser_result('users')['groups']
+        self.assertEqual(len(groups),1);self.assertGreaterEqual(groups[0]['cases'],2)
+        self.assertGreaterEqual(len(groups[0]['items']),2)
+        q=filters(dict(date=DATE,state='ALL'),self.scope)
+        small=self.make_app(page_size=1)
+        with small.extensions['userid_gateway'].session() as reader:
+            first=reader.case_browser(q,'all');self.assertIsNotNone(first['next_cursor'])
+        with small.extensions['userid_gateway'].session() as reader:
+            second=reader.case_browser(q,'all',first['next_cursor'])
+            self.assertNotEqual(first['groups'][0]['group_key'],second['groups'][0]['group_key'])
+        with small.extensions['userid_gateway'].session() as reader:
+            from userid_product.web.config import WebError
+            with self.assertRaises(WebError):reader.case_browser(q,'users',first['next_cursor'])
+
+    def test_dismissed_reason_is_replaced_even_with_old_writer_projection(self):
+        detail=self.seed()
+        candidates=[i['finding'] for i in detail['findings'] if i['is_current'] and i['finding']['status']=='ANOMALY']
+        self.assertGreaterEqual(len(candidates),2)
+        first=self.db.conn.execute('SELECT preview FROM userid.case_index WHERE source_scope=%s AND case_key=%s',(self.scope,self.case_key)).fetchone()['preview']
+        dismissed=next(f for f in candidates if f['method']==first['method'])
+        payload={**self.payload(),'finding_key':dismissed['finding_key'],'finding_revision':dismissed['finding_revision'],'verdict':'DISMISSED'}
+        self.assertEqual(self.post(payload).status_code,201)
+        # Simulate the still-running accepted collector writing a v2 projection.
+        self.db.conn.execute('UPDATE userid.case_index SET preview=%s WHERE source_scope=%s AND case_key=%s',(Json(first),self.scope,self.case_key))
+        fresh=self.client.get('/api/v1/cases/'+self.case_key).get_json();validate_reply(fresh)
+        self.assertNotEqual(fresh['data']['summary']['preview'],{k:dismissed[k] for k in first})
+        groups=self.browser_result('users')['groups']
+        shown=next(c for g in groups for c in g['items'] if c['case_key']==self.case_key)
+        self.assertNotEqual(shown['primary']['finding_key'],dismissed['finding_key'])
+        self.assertNotIn(dismissed['finding_key'],fresh['data']['case']['explanation'])
+        for f in candidates:
+            self.post({**payload,'finding_key':f['finding_key'],'finding_revision':f['finding_revision'],'submission_id':uuid.uuid4().hex})
+        result=self.client.get('/api/v1/cases/'+self.case_key).get_json();validate_reply(result)
+        self.assertIsNone(result['data']['summary']['preview'])
+        self.assertIn('ردنشده',result['data']['case']['explanation'])
+        self.assertFalse(any(c['case_key']==self.case_key for g in self.browser_result('all')['groups'] for c in g['items']))
+
+    def test_dirty_case_is_excluded_before_primary_list_pagination(self):
+        self.seed()
+        self.publish(self.final_rows+[hit(UID,rid=9990,doc='dirty',start=self.at)],start=self.at)
+        self.assertFalse(any(c['case_key']==self.case_key for g in self.browser_result('all')['groups'] for c in g['items']))
+        self.assertEqual(self.client.get('/api/v1/cases/'+self.case_key).get_json()['data']['summary']['freshness'],'SOURCE_DIRTY')
+
+    def test_network_case_only_in_all_view_and_never_attributed_to_user(self):
+        from compact_behavior.extract import iso
+        rows=[]
+        for i in range(120):
+            h=hit(None,rid=3000+i,doc='network-'+str(i),path='Core.v1/LoginByOTP',message='POST https://example.test/api HTTP/1.1 (G00002 | SessionIsNotValid)')
+            h['_source']['@timestamp']=iso(T+(i+1)*1_000_000_000)
+            h['_source']['IP']='192.0.2.9';h['_source'].pop('UserID',None);rows.append(h)
+        self.publish(rows);run_one(self.repo,self.scope)
+        # Fixture builder field names are tested by extraction as well.
+        all_cases=[c for g in self.browser_result('all')['groups'] for c in g['items']]
+        self.assertTrue(any(c['entity_type']=='NETWORK' for c in all_cases))
+        self.assertIn('192.0.2.9',self.client.get('/cases?view=all&date='+DATE).get_data(as_text=True))
+        self.assertEqual(self.browser_result('users')['groups'],[])
+        self.assertEqual(self.browser_result('services')['groups'],[])
+
+    def test_profile_is_read_only_measures_phases_counts_and_coverage(self):
+        import tempfile
+        from pathlib import Path
+        from tools.inspect_userid_web import inspect
+        from .userid_web_fixtures import SECRET
+        self.publish(self.rows(3));before=self.repo.source_status(self.scope)
+        outer=self
+        class Config:
+            runtime={'database_name':outer.connection['dbname']};instance='wp02-native-test';scope=outer.scope;body={'reviewer':'synthetic'}
+            def secrets(inner):return {'database':outer.connection,'web_secret':SECRET}
+        with tempfile.TemporaryDirectory() as d:
+            cfg=Config();cfg.data=Path(d);result=inspect(cfg,DATE,'ab0a394d')
+        self.assertEqual(result['pages']['all']['reference_count']['requests'],3)
+        self.assertEqual(result['pages']['attempts']['reference_count']['requests'],0)
+        self.assertEqual(result['coverage']['complete_windows'],1);self.assertFalse(result['coverage']['range_fully_covered'])
+        self.assertEqual(result['pages']['all']['status'],'READ_OK')
+        self.assertIn('detail_fetch',[p['phase'] for p in result['pages']['all']['query_phases']])
+        self.assertEqual(before,self.repo.source_status(self.scope));self.assertNotIn(UID,str(result))
+
+    def test_raw_api_and_unknown_destination_are_independent_of_identity_and_role(self):
+        from userid_product.web.explorer import UNKNOWN,behavior_view
+        from userid_product.web.presentation import service_label
+        self.assertEqual(service_label('Services.v2/GasBills'),'Services.v2/GasBills')
+        self.publish(self.rows(6))
+        rows=self.db.conn.execute('SELECT behavior_key,body FROM userid.behaviors WHERE source_scope=%s ORDER BY behavior_key',(self.scope,)).fetchall()
+        samples=[]
+        for n,r in enumerate(rows):
+            b=r['body'];b['operation_role']='unknown'
+            b['identity']['user_id']=None
+            if n==0:b['observations']['attempt']=None;b['service_key']='Services.v2/GasBills';b['api']='Services.v2/GasBills'
+            elif n==1:b['observations']['attempt']=None;b['service_key']=None;b['api']=None
+            elif n==2:b['observations']['attempt']=None;b['state']='PENDING';b['service_key']=None;b['api']='Services.v2/GasBills'
+            elif n==3:b['observations']['attempt']={'kind':'ACCESS_DENIED','requested_service':'Services.v1/WaterBills'};b['api']='Services.v1/InvoiceRegister'
+            elif n==4:b['observations']['attempt']={'kind':'ACCESS_DENIED','requested_service':None};b['api']='Services.v1/InvoiceRegister'
+            else:b['observations']['attempt']=None;b['service_key']='Services.v1/WaterBills';b['api']='Services.v1/WaterBills'
+            self.db.conn.execute('UPDATE userid.behaviors SET body=%s WHERE source_scope=%s AND behavior_key=%s',(Json(b),self.scope,r['behavior_key']))
+            samples.append((r['behavior_key'],n,behavior_view(b)))
+        with self.app.extensions['userid_gateway'].session() as reader:
+            result=reader.behaviors({'scope':'unknown'})
+        unknown={r['behavior_key'] for r in result['items']}
+        self.assertEqual(unknown,{k for k,n,b in samples if n in (1,4)})
+        self.assertIsNone(samples[3][2]['executed_service']);self.assertEqual(samples[3][2]['requested_service'],'Services.v1/WaterBills')
+
+    def test_filter_indexes_are_explicit_concurrent_idempotent_and_preserve_counts(self):
+        from userid_product.web.indexes import prepare_filters
+        self.publish(self.rows(4))
+        args=dict(expected_database=self.connection['dbname'],instance_id='wp02-native-test')
+        plan=prepare_filters(self.connection,**args)
+        self.assertFalse(plan['database_mutated'])
+        result=prepare_filters(self.connection,apply=True,**args)
+        self.assertEqual(result['status'],'BEHAVIOR_FILTER_INDEXES_READY')
+        self.assertEqual(prepare_filters(self.connection,apply=True,**args)['status'],'BEHAVIOR_FILTER_INDEXES_READY')
+        with self.app.extensions['userid_gateway'].session() as reader:
+            self.assertEqual(reader.behaviors({'scope':'unknown'})['items'],[])
+            self.assertEqual(reader.behaviors({'scope':'attempts'})['items'],[])
+
+    def test_empty_covered_and_uncovered_intervals_have_distinct_messages(self):
+        self.publish(self.rows(1))
+        # Exactly one complete five-minute interval, with a nonmatching UserID.
+        from compact_behavior.extract import iso
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        fmt=lambda at:datetime.fromtimestamp(at/1e9,ZoneInfo('Asia/Tehran')).strftime('%Y-%m-%dT%H:%M:%S')
+        covered=self.client.get('/',query_string={'from':fmt(T),'to':fmt(T+FIVE),'user_id':'81','scope':'all'})
+        self.assertEqual(covered.status_code,200)
+        self.assertIn('صفر درخواست',covered.get_data(as_text=True))
+        uncovered=self.client.get('/',query_string={'from':fmt(T+FIVE),'to':fmt(T+2*FIVE),'scope':'all'})
+        self.assertIn('بازه فاقد پوشش',uncovered.get_data(as_text=True))
+
+    def test_sparse_filter_plan_and_reference_counts_on_large_and_empty_days(self):
+        import json,os,time
+        from pathlib import Path
+        from userid_product.web.indexes import prepare_filters,FILTER_INDEXES
+        from tools.inspect_userid_web import reduced_plan
+        self.publish(self.rows(1))
+        body=self.db.conn.execute('SELECT body FROM userid.behaviors WHERE source_scope=%s',(self.scope,)).fetchone()['body']
+        # Synthetic relational load; detector/evidence truth is covered by the
+        # extraction fixtures above, rather than fabricated by these SQL rows.
+        self.db.conn.execute("""INSERT INTO userid.requests SELECT %s,md5('load-'||i),md5('load-'||i)||md5('key-'||i),
+            NULL,'synthetic','synthetic',1,%s,%s,%s,'SEALED' FROM generate_series(1,50000) i""",(self.scope,T,T,T+FIVE))
+        self.db.conn.execute("""INSERT INTO userid.behaviors SELECT %s,md5('load-'||i)||md5('key-'||i),
+            (CASE WHEN i%%10000=0 THEN jsonb_set(%s::jsonb,'{observations,attempt}',
+                '{"kind":"ACCESS_DENIED","requested_service":"Services.v1/WaterBills"}'::jsonb)
+             WHEN i%%10000=1 THEN jsonb_set(jsonb_set(%s::jsonb,'{api}','null'),'{service_key}','null')
+             ELSE %s::jsonb END)::json,NULL,%s+i FROM generate_series(1,50000) i""",(self.scope,Json(body),Json(body),Json(body),T))
+        # Only the disposable test database's optional indexes are replaced.
+        for name in FILTER_INDEXES:self.db.conn.execute('DROP INDEX IF EXISTS userid.'+name)
+        self.db.conn.execute('ANALYZE userid.requests');self.db.conn.execute('ANALYZE userid.behaviors')
+        report={}
+        def measure():
+            values={}
+            for selection in ('all','attempts','unknown'):
+                for day in (DATE,'2026-11-29'):
+                    captured=[]
+                    with self.app.extensions['userid_gateway'].session() as reader:
+                        original=reader.many
+                        def many(sql,args=()):
+                            if 'FROM userid.requests r JOIN userid.behaviors b' in sql:captured.append((sql,args))
+                            return original(sql,args)
+                        reader.many=many
+                        began=time.monotonic()
+                        result=reader.behaviors({'scope':selection,'from':day+'T00:00:00','to':('2026-11-29' if day==DATE else '2026-11-30')+'T00:00:00'})
+                        seconds=time.monotonic()-began
+                    query,args=captured[0]
+                    raw=self.db.conn.execute('EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) '+query,args).fetchone()['QUERY PLAN'][0]
+                    countsql='SELECT count(*) AS n '+query.rsplit(' ORDER BY ',1)[0].split('FROM userid.requests r',1)[1]
+                    countsql=countsql.replace('SELECT count(*) AS n ','SELECT count(*) AS n FROM userid.requests r ',1)
+                    count=self.db.conn.execute(countsql,args[:-1]).fetchone()['n']
+                    values[selection+':'+day]=dict(seconds=seconds,count=count,displayed=len(result['items']),plan=reduced_plan(raw))
+            return values
+        report['before']=measure()
+        prepare_filters(self.connection,expected_database=self.connection['dbname'],instance_id='wp02-native-test',apply=True)
+        report['after']=measure()
+        path=os.environ.get('P24_USERID_QUERY_REPORT')
+        if path:
+            dest=Path(path);dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_text(json.dumps(dict(synthetic_only=True,rows=50001,**report),indent=2))
+        for label,before in report['before'].items():self.assertEqual(before['count'],report['after'][label]['count'])
+        self.assertEqual(report['after']['attempts:'+DATE]['count'],5)
+        self.assertEqual(report['after']['unknown:'+DATE]['count'],5)
+        self.assertEqual(report['after']['all:'+DATE]['count'],50001)
+        for selection,name in [('attempts','userid_web_attempts'),('unknown','userid_web_unknown_destination')]:
+            self.assertTrue(any(n.get('Index Name')==name for n in report['after'][selection+':'+DATE]['plan']['nodes']),selection+json.dumps(report['after'][selection+':'+DATE])+str(self.db.conn.execute("SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='userid' AND indexname LIKE 'userid_web_%'").fetchall()))
