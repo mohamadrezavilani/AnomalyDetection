@@ -4,8 +4,8 @@
 <label>UserID<input name="user_id" value="{{ filters.user_id }}" inputmode="numeric" dir="ltr" maxlength="19" placeholder="شناسهٔ دقیق کاربر" {{ 'required' if user_search }}></label>
 <label>RequestID<input name="request_id" value="{{ filters.request_id }}" dir="ltr" maxlength="38" placeholder="شناسهٔ دقیق درخواست"></label>
 <label>IP<input name="ip" value="{{ filters.ip }}" dir="ltr" maxlength="64" placeholder="نشانی دقیق"></label>
-<label>از زمان تهران<input type="datetime-local" step="1" name="from" value="{{ filters.start }}"></label>
-<label>تا زمان تهران<input type="datetime-local" step="1" name="to" value="{{ filters.end }}"></label>
+<label>از زمان شمسی تهران<input type="text" dir="ltr" name="from" placeholder="1405/09/07 00:00:00" value="{{ filters.start|shamsi_local }}"></label>
+<label>تا زمان شمسی تهران<input type="text" dir="ltr" name="to" placeholder="1405/09/08 00:00:00" value="{{ filters.end|shamsi_local }}"></label>
 <label>نمایش<select name="scope">{% for key,label in [('meaningful','رفتارهای خدمت'),('attempts','تلاش‌های ردشده'),('unknown','مقصد خدمت نامعلوم'),('all','همهٔ رفتارها')] %}<option value="{{ key }}" {{ 'selected' if key==filters.scope }}>{{ label }}</option>{% endfor %}</select></label><button>جست‌وجو</button><a href="{{ url_for('users' if user_search else 'behaviors') }}">پاک‌کردن فیلترها</a>
 <small class="filter-caption">پایان بازه شامل نمی‌شود؛ حداکثر ۳۰ روز. بازهٔ پیش‌فرض بر اساس آخرین دادهٔ دریافت‌شده است. UserID جایگزین جست‌وجوی نشست شده؛ IP هویت کاربر نیست.</small></form>
 {% if result.user_required %}<p class="notice">برای دیدن رفتارهای یک کاربر، UserID را وارد کنید. نوع حساب یا مهمان بدون شاهد معلوم نیست.</p>{% else %}

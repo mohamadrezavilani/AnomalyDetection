@@ -1,6 +1,7 @@
 """Operator labels and explanations; no scores are presented as probabilities."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from .calendar import solar_day,PERSIAN
 
 METHODS={
 "actor_rate":"حجم درخواست‌های کاربر","service_rate":"حجم درخواست‌های خدمت","service_mix":"ترکیب خدمت‌ها",
@@ -28,7 +29,9 @@ REFERENCE_MODES={"PERSONAL":"سابقهٔ همین UserID","PEER":"همتایا�
 
 
 def tehran(ns):
-    return datetime.fromtimestamp(int(ns)//1_000_000_000,ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S") if ns is not None else "—"
+    if ns is None:return '—'
+    local=datetime.fromtimestamp(int(ns)//1_000_000_000,ZoneInfo('Asia/Tehran'))
+    return (solar_day(local.date())+' '+local.strftime('%H:%M:%S')).translate(PERSIAN)
 
 
 def metric(value):

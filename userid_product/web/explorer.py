@@ -14,6 +14,7 @@ from compact_behavior.extract import identity
 from contracts.userid.validate import key, positive_int64
 from userid_product.identity import nanoseconds
 from .config import WebError
+from .calendar import iso_day,iso_local
 from .query import exact_key, filters as case_filters
 
 ZONE = ZoneInfo("Asia/Tehran")
@@ -73,6 +74,7 @@ def behavior_filters(args, source_scope, latest_ns):
         latest = datetime.fromtimestamp(int(latest_ns) // 1_000_000_000, ZONE)
         default_end = latest.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         def instant(value):
+            value=iso_local(value)
             if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?", value):
                 raise ValueError()
             return datetime.fromisoformat(value).replace(tzinfo=ZONE)
@@ -139,6 +141,8 @@ class Explorer:
         values = dict(args)
         if not values.get("date"):
             values["date"] = datetime.fromtimestamp(self.latest_data_ns() // 1_000_000_000, ZONE).strftime("%Y-%m-%d")
+        try:values['date']=iso_day(values['date'])
+        except ValueError:raise WebError('DATE_RANGE_INVALID') from None
         return case_filters(values, self.scope)
 
     def behaviors(self, args, *, require_user=False):

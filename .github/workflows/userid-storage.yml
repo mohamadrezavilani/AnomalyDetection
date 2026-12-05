@@ -85,7 +85,7 @@ jobs:
       - name: Install independent storage dependencies
         run: python -m pip install -r requirements-userid-web.txt
       - name: Exercise actual transactions, contention, rollback, revisions and fences
-        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg tests.test_expiry_lookup_pg tests.test_expiry_lookup_scale_pg
+        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg tests.test_userid_viewer_launch_pg tests.test_expiry_lookup_pg tests.test_expiry_lookup_scale_pg
       - name: Verify preserved legacy runtime bytes
         run: python -B -c "from compact_product.version import verify; print(verify())"
       - uses: actions/upload-artifact@v4

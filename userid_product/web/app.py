@@ -13,6 +13,7 @@ from .config import WebError
 from .query import Cursors,filters,revision
 from .repository import Gateway
 from . import presentation as labels
+from .calendar import solar_day,solar_local
 from .explorer import FIELDS as BEHAVIOR_FIELDS,behavior_view
 
 MESSAGES={
@@ -46,6 +47,7 @@ def create_app(config,connection,*,secret_key,gateway=None):
     app.jinja_env.filters.update(tehran=labels.tehran,metric=labels.metric,state_label=lambda s:labels.STATES.get(s,s),
         method_label=lambda s:labels.METHODS.get(s,s),service_label=labels.service_label,entity_label=labels.entity_label,
         unit_label=lambda s:labels.UNITS.get(s,s),reference_label=lambda s:labels.REFERENCE_MODES.get(s,s),
+        shamsi_day=solar_day,shamsi_local=solar_local,
         pretty=lambda v:json.dumps(v,ensure_ascii=False,indent=2))
 
     @app.context_processor

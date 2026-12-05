@@ -137,7 +137,8 @@ class Settings:
                 not isinstance(auth["username"], str) or not 1 <= len(auth["username"]) <= 128 or
                 not isinstance(auth["password"], str) or not 16 <= len(auth["password"]) <= 512):
             raise RuntimeErrorCode("WEB_ACCESS_CREDENTIALS_INVALID")
-        if not ipaddress.ip_address(self.body["bind_host"]).is_loopback and auth is None:
+        if (not ipaddress.ip_address(self.body["bind_host"]).is_loopback and auth is None
+                and self.runtime['enabled_roles']!=['web']):
             raise RuntimeErrorCode("NON_LOOPBACK_WEB_ACCESS_CREDENTIALS_REQUIRED")
         from userid_product.source import ElasticWindow
         source = value.get("elasticsearch")
