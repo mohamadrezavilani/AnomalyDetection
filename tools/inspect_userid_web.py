@@ -107,7 +107,8 @@ def inspect(cfg, date, reference):
             with session(web.read_budget_ms) as db:
                 # Set before Reader.__init__, which performs one metadata query.
                 reader=Measured.__new__(Measured);reader.timings=timings;reader.key_query=None
-                reader.__init__(db, web, Cursors(private['web_secret']))
+                secret=private['web_secret']
+                reader.__init__(db, web, Cursors(secret.encode() if isinstance(secret,str) else secret))
                 result=reader.behaviors(dict(args, scope=selection))
                 page.update(status='READ_OK', displayed_rows=len(result['items']), has_next=bool(result['next_cursor']))
         except Exception as exc: page.update(status='READ_FAILED', failure=failure(exc))
