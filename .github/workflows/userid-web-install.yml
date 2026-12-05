@@ -8,6 +8,7 @@ on:
       - 'tools/upgrade_userid_views.py'
       - 'tools/inspect_userid_web.py'
       - 'tests/test_userid_views_upgrade*'
+      - 'tests/test_userid_filter_index_pg.py'
       - 'tests/test_inspect_userid_web.py'
       - 'tests/test_web_only_install*'
       - 'tests/test_ingest_inspection*'
@@ -22,6 +23,7 @@ on:
       - 'tools/upgrade_userid_views.py'
       - 'tools/inspect_userid_web.py'
       - 'tests/test_userid_views_upgrade*'
+      - 'tests/test_userid_filter_index_pg.py'
       - 'tests/test_inspect_userid_web.py'
       - 'tests/test_web_only_install*'
       - 'tests/test_ingest_inspection*'
@@ -77,6 +79,6 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-userid-runtime.txt
       - name: Frozen accepted collectors, pinned review web, rollback and continuing processing
-        run: python -B -m unittest -v tests.test_web_only_install_pg tests.test_ingest_inspection_pg tests.test_pilot_upgrade_pg tests.test_userid_views_upgrade_pg
+        run: python -B -m unittest -v tests.test_web_only_install_pg tests.test_ingest_inspection_pg tests.test_pilot_upgrade_pg tests.test_userid_views_upgrade_pg tests.test_userid_filter_index_pg
       - name: Preserve the accepted runtime bundle and all Compact bytes
         run: python -B -c "from userid_product.runtime.version import verify; print(verify())"

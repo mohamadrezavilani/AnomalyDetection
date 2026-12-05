@@ -77,3 +77,25 @@ class NativeViewsUpgrade(unittest.TestCase):
         self.assertEqual(checkpoint.read_bytes(),before)
         self.assertEqual(self.inspect()['source']['next_ns'],stopped['source']['next_ns'])
         self.assertTrue(self.c.same_process(stopped['roles']['analysis'],self.inspect()['roles']['analysis']))
+
+    def test_failed_index_attempt_resumes_same_staged_web_and_profiles_installed_reader(self):
+        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_web.py'))
+        rpc=c.rpc
+        def fail_index(root,config,sha,action,**kw):
+            if action=='index':raise c.ControllerFailure(dict(error_type='LockNotAvailable',sqlstate='55P03'))
+            return rpc(root,config,sha,action,**kw)
+        with patch.object(tool,'load_controller',return_value=(c,Path(c.__file__))),patch.object(c,'rpc',side_effect=fail_index):
+            failed=self.install()
+        self.assertEqual(failed['status'],'USERID_WEB_INSTALL_NOT_COMPLETE')
+        self.assertFalse(failed['web_switch_attempted'])
+        before=self.inspect()
+        result=self.install(profile_date='2026-11-26')
+        self.assertEqual(result['status'],'USERID_OPERATOR_VIEWS_ONLINE',result)
+        self.assertTrue(result['setup_baseline_refreshed'])
+        self.assertTrue(result['web_profile_after']['all_pages_read_ok'])
+        self.assertEqual(result['web_profile_after']['runtime_build'],'USERID-RUNTIME-20261205-VIEWS1')
+        self.assertEqual(result['web_profile_after']['unknown_definition'],'DESTINATION_ABSENT')
+        self.assertEqual(result['web_profile_after']['coverage']['windows'],0)
+        self.assertTrue(Path(result['web_profile_report']).is_file())
+        self.preserved()
+        self.assertGreaterEqual(int(self.inspect()['source']['next_ns']),int(before['source']['next_ns']))
