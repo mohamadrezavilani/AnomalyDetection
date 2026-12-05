@@ -15,11 +15,11 @@ import re
 import sys
 import time
 
-RELEASE='e5c7d9519896cd56ecbaeca69a66e785de72cf7a'
-WEB_SHA='66583f081ce6662cf967141f3f425685140d30429d7cc5076d39d15fce090acf'
+RELEASE='3da4822c4ad07c48b381a078cb30e32c707e0981'
+WEB_SHA='4ba247ac31b70a96d58574098d30698da4987703b90198dc65f017f731227e38'
 ACCEPTED=('fea774d8816047de6cd7a0d6c87318c4b4186465b0b48a7bd531db9071498e20',
           'e176ffa83f043f8ecadab3e578923ce669e0a871167c4edb6a29b11e8fe88d73')
-CONTROLLER_SHA256='2be3d030379d9d50e6e2b2ca246ba4cfaaef95dfabbfc51ff3e4bf4e33c39ebb'
+CONTROLLER_SHA256='379e3bde722ab51e113ad78b24052ee798e50043fd7b0f28449d8a1e4994e16e'
 FORMAT='USERID-OPERATOR-VIEWS-1'
 SCRIPT=Path(__file__).resolve()
 
@@ -132,6 +132,30 @@ def refresh_prepared_journal(c,body,current_config,release,state):
         return True
 
 
+def staged_read_check(cfg):
+    from userid_product.web import create_app
+    from userid_product.web.config import WebConfig
+    private=cfg.secrets()
+    if private.get('web_auth') is not None:raise ValueError('VIEWER_LOGIN_STILL_CONFIGURED')
+    app=create_app(WebConfig(cfg.runtime['database_name'],cfg.instance,cfg.scope,reviewer=cfg.body['reviewer']),
+                   private['database'],secret_key=private['web_secret'])
+    result={}
+    for path in ('/','/users','/cases?view=services','/cases?view=users','/cases?view=all','/signals','/readiness'):
+        times=[]
+        for attempt in range(2):
+            began=time.monotonic();response=app.test_client().get(path);times.append(round(time.monotonic()-began,4))
+            if response.status_code==200:break
+            if response.status_code!=503:break
+        body=response.get_data(as_text=True)
+        code=next((x for x in ('READ_TIMEOUT','READ_MODEL_REBUILD_REQUIRED','RESPONSE_BUDGET','INTERNAL_ERROR') if x in body),None)
+        result[path]=dict(http_status=response.status_code,seconds=times[-1],attempt_seconds=times,error_code=code)
+        if response.status_code!=200:
+            exc=ValueError('STAGED_WEB_READ_FAILED')
+            exc.details=dict(code='STAGED_WEB_READ_FAILED',path=path,pages=result,web_switch_attempted=False)
+            raise exc
+    return result
+
+
 def preserve_processing(before,after):
     for role in ('ingest','analysis'):
         a,b=before[role],after[role]
@@ -152,8 +176,8 @@ def baseline(info):
 
 
 def load_controller(path=None):
-    default=SCRIPT.with_name('Install_UserID_Web.py')
-    if not default.is_file(): default=SCRIPT.with_name('install_userid_web.py')
+    default=SCRIPT.with_name('Install_UserID_Viewer.py')
+    if not default.is_file(): default=SCRIPT.with_name('install_userid_viewer.py')
     path=Path(path or os.environ.get('P24_USERID_VIEWS_CONTROLLER') or default).resolve()
     if hashlib.sha256(path.read_bytes()).hexdigest()!=CONTROLLER_SHA256:
         raise ValueError('PINNED_WEB_CONTROLLER_REQUIRED')
@@ -205,7 +229,16 @@ def control(envelope,c):
         if c.package_info(root)['package']['source_sha256']!=WEB_SHA:raise ValueError('PINNED_RUNTIME_REQUIRED')
         from userid_product.runtime.config import Settings
         from tools.inspect_userid_web import inspect
-        return inspect(Settings.load(envelope['config']),envelope['baseline']['date'],'ab0a394d')
+        cfg=Settings.load(envelope['config'])
+        result=inspect(cfg,envelope['baseline']['date'],'ab0a394d')
+        from tools.inspect_userid_cases import inspect as inspect_cases
+        result['cases']=inspect_cases(cfg)
+        return result
+    if envelope['action']=='init-web':
+        result=c.control(envelope)
+        from userid_product.runtime.config import Settings
+        result['preflight_pages']=staged_read_check(Settings.load(envelope['config']))
+        return result
     return c.control(envelope)
 
 
@@ -230,7 +263,7 @@ def install(current_config,*,controller=None,release=None,state=None,apply=False
             c.progress('MEASURING_INSTALLED_WEB_FILTERS',date=profile_date)
             try:
                 profile=c.rpc(result['release_root'],result['web_config'],WEB_SHA,'profile-web',
-                              baseline=dict(date=profile_date),timeout=210)
+                              baseline=dict(date=profile_date),timeout=300)
                 profile_path=Path(result['report']).with_name('Web_Profile_After.json');c.save(profile_path,profile)
                 result['web_profile_report']=str(profile_path)
                 result['web_profile_after']=dict(date=profile['date'],runtime_build=profile['runtime_build'],
@@ -238,6 +271,10 @@ def install(current_config,*,controller=None,release=None,state=None,apply=False
                     all_pages_read_ok=all(p['status']=='READ_OK' for p in profile['pages'].values()),
                     pages={k:{field:v[field] for field in ('status','seconds','failure','reference_count') if field in v}
                            for k,v in profile['pages'].items()})
+                if 'cases' in profile:
+                    result['web_profile_after']['cases']={view:{k:v[k] for k in ('http_status','seconds','error_code','phases') if k in v}
+                                                          for view,v in profile['cases']['pages'].items()}
+                    result['web_profile_after']['all_pages_read_ok'] &= all(v['http_status']==200 for v in profile['cases']['pages'].values())
             except Exception as exc:result['web_profile_after']=dict(status='UNMEASURED',failure=public_error(exc))
         if result.get('report'):c.save(result['report'],result)
         return result

@@ -51,6 +51,10 @@ class CaseBrowser:
             # These are the services substantiated by the displayed reason.
             row['services']=read_model.services(body) if body else []
             row['network_ips']=[]
+        self.network_context(rows)
+        return rows
+
+    def network_context(self,rows):
         pins=[dict(case_key=r['case_key'],behavior_key=r['primary']['witnesses'][0]['behavior_key'],
                    revision=r['primary']['witnesses'][0]['behavior_revision']) for r in rows
               if r['entity_type']=='NETWORK' and r['primary'] and r['primary']['witnesses']]
@@ -63,8 +67,6 @@ class CaseBrowser:
                 row=bykey[record['case_key']]
                 row['network_ips']=[ip['value'] for ip in record['ips'] or []
                     if digest([self.scope,'request-ip-1',ip['value']])==row['entity_key']]
-        return rows
-
     def case_browser(self, filters, view='services', cursor=None):
         from .repository import CASE_COLUMNS,CASE_JOINS,summary
         if view not in ('services','users','all'):raise WebError('CASE_VIEW_INVALID')
@@ -76,63 +78,59 @@ class CaseBrowser:
         if filters.state=='OPEN':where.append("c.review_state IN ('ACTIVE','ACKNOWLEDGED')")
         elif filters.state!='ALL':where.append('c.review_state=%s');params.append(filters.state)
         if filters.actor_key:where.append('c.actor_key=%s');params.append(filters.actor_key)
-        if filters.service:where.append(eligible(True));params.append(filters.service)
-        else:where.append(eligible())
-        join=''
+        if view=='users':where.append("c.entity_type='ACTOR' AND c.actor_key IS NOT NULL AND c.identity->>'user_id' IS NOT NULL")
+        # Freeze the cheap window/model/state candidates before touching JSON.
+        candidates="""WITH candidates AS MATERIALIZED(SELECT c.source_scope,c.case_key,c.window_ns,c.actor_key
+            FROM userid.case_index c """+CASE_JOINS+" WHERE c.source_scope=%s AND c.window_ns>=%s AND c.window_ns<%s AND "+' AND '.join(where)+') '
         if view=='services':
-            join=' JOIN LATERAL(SELECT DISTINCT '+SERVICE+' AS service '+MEMBERS+') s ON s.service IS NOT NULL'
-            group='s.service'
-            if filters.service:where.append('s.service=%s');params.append(filters.service)
-        elif view=='users':
-            group='c.actor_key';where.append("c.entity_type='ACTOR' AND c.actor_key IS NOT NULL AND c.identity->>'user_id' IS NOT NULL")
-        else:group='c.case_key'
-        cte="""WITH eligible AS MATERIALIZED(SELECT c.case_key,c.window_ns,"""+group+" AS group_key FROM userid.case_index c "+CASE_JOINS+join+" WHERE c.source_scope=%s AND c.window_ns>=%s AND c.window_ns<%s AND "+' AND '.join(where)+') '
-        position='';pos=[]
+            service_clause=' AND '+SERVICE+'=%s' if filters.service else ''
+            if filters.service:params.append(filters.service)
+            # This lateral already proves eligibility; do not repeat EXISTS
+            # over the same findings and revision-pinned feedback for each case.
+            membership='SELECT c.case_key,c.window_ns,s.service AS group_key FROM candidates c JOIN LATERAL(SELECT DISTINCT '+SERVICE+' AS service '+MEMBERS+service_clause+') s ON s.service IS NOT NULL'
+        else:
+            group='c.actor_key' if view=='users' else 'c.case_key'
+            membership='SELECT c.case_key,c.window_ns,'+group+' AS group_key FROM candidates c WHERE '+eligible(bool(filters.service))
+            if filters.service:params.append(filters.service)
+        position=''
         if cursor:
-            p=self.cursors.decode(cursor,ctx)
-            if not isinstance(p,list) or len(p)!=2:raise WebError('CURSOR_INVALID')
-            nanoseconds(p[0])
-            if not isinstance(p[1],str) or not 1<=len(p[1])<=160:raise WebError('CURSOR_INVALID')
-            position=' WHERE (latest_ns,group_key)<(%s,%s)';pos=[int(p[0]),p[1]]
-        groups=self.many(cte+""", groups AS(SELECT group_key,max(window_ns) AS latest_ns,count(*) AS cases
-            FROM eligible GROUP BY group_key) SELECT * FROM groups"""+position+
-            ' ORDER BY latest_ns DESC,group_key DESC LIMIT %s',params+pos+[self.config.page_size+1])
-        visible=groups[:self.config.page_size]
-        if visible:
-            # Three cases per group keep the page bounded. An explicit link
-            # opens every case in that group with ordinary case pagination.
-            per_group=1 if view=='all' else 3
-            memberships=self.many(cte+"""SELECT * FROM(SELECT *,row_number() OVER(
-                PARTITION BY group_key ORDER BY window_ns DESC,case_key DESC) AS position
-                FROM eligible WHERE group_key=ANY(%s)) q WHERE position<=%s
-                ORDER BY window_ns DESC,case_key DESC""",params+[[g['group_key'] for g in visible],per_group])
-            keys=list({m['case_key'] for m in memberships})
-            rows=self.many('SELECT '+CASE_COLUMNS+' FROM userid.case_index c '+CASE_JOINS+
-                ' WHERE c.source_scope=%s AND c.case_key=ANY(%s)',(self.scope,keys))
-            base={r['case_key']:r for r in rows}
-            # Service groups need a representative for that service, rather
-            # than a different valid reason belonging to the same user case.
-            if view=='services':
-                joined=self.many(cte+"""SELECT e.group_key,e.case_key,p.body,p.verdict FROM eligible e
-                    JOIN userid.case_index c ON c.source_scope=%s AND c.case_key=e.case_key
-                    JOIN LATERAL(SELECT f.body,v.verdict """+MEMBERS+' AND '+SERVICE+"""=e.group_key
-                    ORDER BY (v.verdict='CONFIRMED') DESC NULLS LAST,f.finding_key LIMIT 1) p ON true
-                    WHERE e.group_key=ANY(%s) AND e.case_key=ANY(%s)""",
-                    params+[self.scope,[g['group_key'] for g in visible],keys])
-                reps={(r['group_key'],r['case_key']):r for r in joined}
-            else:
-                self.primary_rows(rows,filters.service);reps={}
-            for g in visible:
-                g['items']=[]
-                for m in memberships:
-                    if m['group_key']!=g['group_key']:continue
-                    row=dict(base[m['case_key']])
-                    if view=='services':
-                        p=reps[(g['group_key'],m['case_key'])];row['primary']=p['body'];row['primary_verdict']=p['verdict']
-                        row['preview']={k:p['body'][k] for k in PREVIEW};row['services']=[g['group_key']]
-                    item=summary(row,self.config);item['primary']=row['primary'];item['primary_verdict']=row['primary_verdict']
-                    item['network_ips']=row.get('network_ips',[])
-                    g['items'].append(item)
-                g['user_id']=g['items'][0]['identity']['user_id'] if view=='users' else None
-        nxt=self.cursors.encode(ctx,[str(visible[-1]['latest_ns']),visible[-1]['group_key']]) if len(groups)>len(visible) else None
+            pos=self.cursors.decode(cursor,ctx)
+            if not isinstance(pos,list) or len(pos)!=2:raise WebError('CURSOR_INVALID')
+            nanoseconds(pos[0])
+            if not isinstance(pos[1],str) or not 1<=len(pos[1])<=160:raise WebError('CURSOR_INVALID')
+            position=' WHERE (latest_ns,group_key)<(%s,%s)';params += [int(pos[0]),pos[1]]
+        params += [self.config.page_size+1,1 if view=='all' else 3,self.scope]
+        primary_clause=' AND '+SERVICE+'=s.group_key' if view=='services' else ' AND '+SERVICE+'=%s' if filters.service else ''
+        if view!='services' and filters.service:params.append(filters.service)
+        self.read_phase='case_group_page'
+        rows=self.many(candidates+""", eligible AS MATERIALIZED("""+membership+"""),
+            groups AS(SELECT group_key,max(window_ns) AS latest_ns,count(*) AS cases FROM eligible GROUP BY group_key),
+            selected AS MATERIALIZED(SELECT * FROM groups"""+position+""" ORDER BY latest_ns DESC,group_key DESC LIMIT %s),
+            members AS(SELECT s.group_key,e.case_key FROM selected s JOIN LATERAL(
+                SELECT e.case_key FROM eligible e WHERE e.group_key=s.group_key
+                ORDER BY e.window_ns DESC,e.case_key DESC LIMIT %s) e ON true)
+            SELECT s.group_key,s.latest_ns AS group_latest_ns,s.cases AS group_cases,"""+CASE_COLUMNS+""",
+                p.body AS primary_body,p.verdict AS primary_verdict
+            FROM selected s JOIN members m ON m.group_key=s.group_key
+            JOIN userid.case_index c ON c.source_scope=%s AND c.case_key=m.case_key """+CASE_JOINS+"""
+            JOIN LATERAL(SELECT f.body,v.verdict """+MEMBERS+primary_clause+"""
+                ORDER BY (v.verdict='CONFIRMED') DESC NULLS LAST,f.finding_key LIMIT 1) p ON true
+            ORDER BY s.latest_ns DESC,s.group_key DESC,c.window_ns DESC,c.case_key DESC""",params)
+        # The same eligible CTE supplies group counts, membership and page rows
+        # in one snapshot/query. Only the selected reasons load full JSON.
+        for row in rows:
+            row['primary']=row.pop('primary_body');row['network_ips']=[]
+            row['preview']={k:row['primary'][k] for k in PREVIEW}
+            row['services']=[row['group_key']] if view=='services' else read_model.services(row['primary'])
+        self.network_context(rows)
+        groups={}
+        for row in rows:
+            key=row['group_key']
+            if key not in groups:groups[key]=dict(group_key=key,latest_ns=row['group_latest_ns'],cases=row['group_cases'],items=[],
+                                                user_id=row['identity']['user_id'] if view=='users' else None)
+            item=summary(row,self.config)
+            item.update(primary=row['primary'],primary_verdict=row['primary_verdict'],network_ips=row['network_ips'])
+            groups[key]['items'].append(item)
+        ordered=list(groups.values());visible=ordered[:self.config.page_size]
+        nxt=self.cursors.encode(ctx,[str(visible[-1]['latest_ns']),visible[-1]['group_key']]) if len(ordered)>len(visible) else None
         return dict(groups=visible,filters=asdict(filters),view=view,next_cursor=nxt)

@@ -203,6 +203,14 @@ class PortableRuntime(unittest.TestCase):
         self.assertEqual(client.get("/", auth=("synthetic-operator", "wrong")).status_code, 401)
         self.assertEqual(client.get("/", auth=("synthetic-operator", "synthetic-long-access-password")).status_code, 200)
 
+    def test_independent_web_only_viewer_can_open_without_changing_collector_auth(self):
+        from flask import Flask
+        from userid_product.runtime.workers import access_control
+        cfg=change(self.cfg,bind_host='0.0.0.0',runtime={**self.cfg.runtime,'enabled_roles':['web']})
+        self.assertNotIn('web_auth',cfg.secrets())
+        app=Flask(__name__);access_control(app,cfg);app.add_url_rule('/',view_func=lambda:'open viewer')
+        self.assertEqual(app.test_client().get('/').status_code,200)
+
     def test_cutover_requires_actual_matching_acceptance(self):
         from userid_product.runtime.legacy import acceptance
         path = self.folder / "qualification.json"

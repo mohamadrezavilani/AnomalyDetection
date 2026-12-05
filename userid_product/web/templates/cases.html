@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block content %}
-<form class="filters card" method="get" aria-label="فیلتر پرونده‌ها"><input type="hidden" name="view" value="{{ view }}"><label>تا روز (میلادی، تهران)<input type="date" name="date" value="{{ filters.date }}" required></label>
+<form class="filters card" method="get" aria-label="فیلتر پرونده‌ها"><input type="hidden" name="view" value="{{ view }}"><label>تا روز (شمسی، تهران)<input type="text" name="date" dir="ltr" maxlength="10" placeholder="1405/09/07" value="{{ filters.date|shamsi_day }}" required></label>
 <label>بازه<select name="days">{% for n in [1,3,7,30] %}<option value="{{ n }}" {{ 'selected' if n==filters.days }}>{{ n }} روز</option>{% endfor %}</select></label>
 <label>UserID<input name="user_id" value="{{ filters.user_id }}" inputmode="numeric" dir="ltr" maxlength="19" placeholder="شناسهٔ دقیق کاربر"></label>
 <label>API<input name="service" value="{{ filters.service }}" dir="ltr" maxlength="160" placeholder="Services.v1/WaterBills"></label>
