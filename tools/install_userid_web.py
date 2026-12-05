@@ -2,8 +2,10 @@
 
 PLAN_ONLY by default. --apply changes only the web role and builds the explicit
 concurrent IP index. --rollback restores the old UserID web, not Compact or its
-workers. Ingest/analysis PIDs, configuration, source cursor and evidence remain
-owned by the original release. No pip, migrations, Task or worker PID kills are used.
+workers. Ingest/analysis remain owned by the original release. The optional
+--resume-ingest recovers one stopped, known PostgreSQL cancellation without
+resetting attempts, then requires a new publication before switching the web.
+No pip, migrations, Task or worker PID kills are used.
 
 The parent uses the standard library. Private child RPCs load exactly one code
 root in a fresh interpreter, so the two immutable packages cannot be mixed.
@@ -191,17 +193,107 @@ def package_info(root):
                 requirements={n: hashlib.sha256((root/n).read_bytes()).hexdigest() for n in names})
 
 
+def detach_role(cfg,role,token):
+    from userid_product.runtime.processes import command
+    with (cfg.data/"logs"/(role+".log")).open("ab") as log:
+        return subprocess.Popen(command(cfg,role,token),cwd=cfg.code,stdin=subprocess.DEVNULL,
+            stdout=log,stderr=subprocess.STDOUT,start_new_session=os.name!="nt",
+            creationflags=getattr(subprocess,"CREATE_NEW_PROCESS_GROUP",0)|getattr(subprocess,"DETACHED_PROCESS",0),
+            env={**os.environ,"PYTHONUTF8":"1","PYTHONIOENCODING":"utf-8"})
+
+
+def recovery_job(record,checkpoint,instance):
+    if (record.get("instance_id")!=instance or record.get("role")!="ingest" or
+        record.get("package")!=OLD_SHA):raise ValueError("INGEST_RECORD_NOT_OWNED")
+    if record.get("state")!="BLOCKED" or record.get("failure")!="POSTGRESQL_57014":
+        raise ValueError("INGEST_RECOVERY_REQUIRES_KNOWN_POSTGRESQL_CANCELLATION")
+    jobs=checkpoint.get("jobs") if isinstance(checkpoint,dict) else None
+    if not isinstance(jobs,list) or not jobs or not isinstance(jobs[0],dict):raise ValueError("PENDING_INGEST_JOB_REQUIRED")
+    job=jobs[0]
+    if type(job.get("attempts")) is not int or not 0<=job["attempts"]<3:raise ValueError("SOURCE_ATTEMPT_BUDGET_NOT_RESET")
+    if not isinstance(job.get("start_ns"),str) or not re.fullmatch(r"[0-9]{1,19}",job["start_ns"]) or type(job.get("fresh")) is not bool:
+        raise ValueError("INGEST_CHECKPOINT_INVALID")
+    return {k:job[k] for k in ("start_ns","attempts","fresh")}
+
+
+def stopped_ingest(cfg):
+    """Only called with control.lock held and no active ingest or supervisor."""
+    rows=process_rows()
+    if role_status(cfg,"ingest",rows)["running"] or role_status(cfg,"supervisor",rows)["running"]:
+        raise ValueError("STOPPED_INGEST_INSPECTION_REQUIRES_INACTIVE_ROLE")
+    # A noncanonical launch must not be mistaken for an absent writer.
+    for row in rows:
+        argv=row.get("argv") or []
+        if "userid_product.runtime" in argv and "--config" in argv and "--role" in argv:
+            try:
+                path=Path(argv[argv.index("--config")+1]).resolve()
+                role=argv[argv.index("--role")+1]
+            except (ValueError,IndexError):continue
+            if path==cfg.path and role=="ingest":raise ValueError("NONCANONICAL_INGEST_OWNER_REQUIRES_REVIEW")
+    return read(cfg.data/"state/ingest.json",{}),read(cfg.data/"ingest.json",{})
+
+
+def resume_ingest(cfg,roles,expected=None):
+    """One explicit known-cancellation recovery; never resets attempt counters.
+
+    No live heartbeat/checkpoint reads. The frozen worker retains its own
+    source and SQL budgets; publication progress is required before UI work.
+    """
+    if set(cfg.runtime["enabled_roles"])!={"ingest","analysis","web"} or cfg.body["legacy"] is not None:
+        raise ValueError("ACCEPTED_COLLECTOR_CONFIGURATION_REQUIRED")
+    if roles["ingest"]["running"]:return dict(status="INGEST_ALREADY_RUNNING",attempt_budget_reset=False)
+    if not roles["analysis"]["running"] or any(roles[r]["running"] for r in ("supervisor","history")):
+        raise ValueError("INGEST_RECOVERY_OTHER_ROLES_NOT_READY")
+    with file_lock(cfg.data/"control.lock"):
+        record,checkpoint=stopped_ingest(cfg)
+        job=recovery_job(record,checkpoint,cfg.instance)
+        if expected and any(expected["roles"]["ingest"].get(k)!=record.get(k) for k in ("pid","token","created_at","instance_id")):
+            raise ValueError("INGEST_RECOVERY_RECORD_CHANGED_OWNER")
+        desired=read(cfg.data/"desired.json",{})
+        if set(desired.get("roles",[])) not in ({"ingest","analysis"},{"ingest","analysis","web"}):
+            raise ValueError("INGEST_RECOVERY_DESIRED_STATE_CHANGED")
+        before=snapshot(cfg)
+        if expected and int(before["next_ns"])<int(expected["source"]["next_ns"]):raise ValueError("INGEST_RECOVERY_CURSOR_MOVED_BACKWARDS")
+        from userid_product.storage.protocol import aligned
+        aligned(job["start_ns"])
+        if int(job["start_ns"])>int(before["next_ns"]):raise ValueError("INGEST_RECOVERY_CHECKPOINT_AHEAD")
+        folder=cfg.path.parent/"ingest-recovery"/uuid.uuid4().hex;folder.mkdir(parents=True,mode=0o700)
+        save(folder/"before.local.json",dict(record=record,checkpoint=checkpoint,source=before,desired=desired))
+        token=uuid.uuid4().hex
+        child=detach_role(cfg,"ingest",token)
+    result=dict(status="INGEST_RECOVERY_UNCONFIRMED",source_before=before,checkpoint_before=job,
+                attempt_budget_reset=False,checkpoint_rewritten_by_controller=False,backup_created=True)
+    until=time.monotonic()+cfg.body["source_budget_seconds"]+120
+    began=time.monotonic()
+    while True:
+        rows=process_rows();now={r:role_status(cfg,r,rows) for r in ("ingest","analysis","web")}
+        for r in ("analysis","web"):
+            if roles[r]["running"] and not same_process(roles[r],now[r]):raise ValueError("OTHER_ROLE_CHANGED_DURING_INGEST_RECOVERY")
+        after=snapshot(cfg);result["source_after"]=after
+        if int(after["next_ns"])<int(before["next_ns"]):raise ValueError("SOURCE_CURSOR_MOVED_BACKWARDS")
+        if now["ingest"]["running"]:
+            if now["ingest"].get("token")!=token:raise ValueError("INGEST_RECOVERY_OWNER_REPLACED")
+            if int(after["next_ns"])>int(before["next_ns"]):
+                return dict(result,status="INGEST_RESUMED_AND_PUBLISHED",ingest_pid=now["ingest"]["pid"],
+                            other_worker_pids_preserved=True,source_cursor_rewound=False)
+        elif time.monotonic()-began>3 or child.poll() is not None and child.returncode!=0:
+            with file_lock(cfg.data/"control.lock"):
+                failed,queue=stopped_ingest(cfg)
+            code=failed.get("failure") if failed.get("token")==token else None
+            code=code if isinstance(code,str) and re.fullmatch(r"[A-Z0-9_]{1,100}",code) else "INGEST_RECOVERY_EXITED"
+            head=(queue.get("jobs") or [{}])[0]
+            return dict(result,status="INGEST_RECOVERY_STOPPED",failure=dict(code=code),
+                        checkpoint_after={k:head.get(k) for k in ("start_ns","attempts","fresh")},other_worker_pids_preserved=True)
+        if time.monotonic()>=until:return dict(result,ingest_process_running=now["ingest"]["running"],other_worker_pids_preserved=True)
+        time.sleep(2)
+
+
 def launch_web(cfg):
     """Canonical detached role; never call the all-role start/stop functions."""
-    from userid_product.runtime.processes import command
     current = role_status(cfg, "web")
     if current["running"]: return current
     token = uuid.uuid4().hex
-    with (cfg.data/"logs/web.log").open("ab") as log:
-        child = subprocess.Popen(command(cfg, "web", token), cwd=cfg.code, stdin=subprocess.DEVNULL,
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
-            creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)|getattr(subprocess, "DETACHED_PROCESS", 0),
-            env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    child=detach_role(cfg,"web",token)
     until = time.monotonic()+40
     while time.monotonic() < until:
         current = role_status(cfg, "web")
@@ -247,6 +339,9 @@ def control(envelope):
     processes.require_prepared(cfg)
     rows=process_rows()
     roles = {r: role_status(cfg, r, rows) for r in processes.ROLES}
+    if action=="resume-ingest":
+        if info["package"]["source_sha256"]!=OLD_SHA:raise ValueError("ACCEPTED_COLLECTOR_PACKAGE_REQUIRED")
+        return resume_ingest(cfg,roles,envelope.get("baseline"))
     if action == "inspect":
         return dict(**info, config=cfg.body, config_hash=cfg.config_hash, roles=roles,
                     desired=read(cfg.data/"desired.json", {}), source=snapshot(cfg))
@@ -417,7 +512,7 @@ def progress(phase, **data):
     print(json.dumps(dict(status="USERID_WEB_INSTALL_PROGRESS", phase=phase, **data)), flush=True)
 
 
-def install(current_config, *, release=None, state=None, apply=False, rollback=False, observe_seconds=45, git_executable="git"):
+def install(current_config, *, release=None, state=None, apply=False, rollback=False, observe_seconds=45, git_executable="git",resume_receiver=False):
     config_path = Path(current_config).resolve()
     current = read(config_path)
     if not isinstance(current, dict): raise ValueError("CURRENT_CONFIGURATION_REQUIRED")
@@ -441,10 +536,25 @@ def install(current_config, *, release=None, state=None, apply=False, rollback=F
                       data_reset=False, cutover_of_legacy_site=False, private_contents_printed=False)
         switch_started = False
         try:
+            if journal and (journal.get("format") != FORMAT or journal.get("release") != RELEASE or
+                journal.get("current_config") != str(config_path) or journal.get("new_code") != str(new_code) or
+                journal.get("original_config") != current): raise ValueError("WEB_SWITCH_JOURNAL_MISMATCH")
+            if resume_receiver and not rollback:
+                progress("RESUMING_KNOWN_CANCELLED_INGEST")
+                recovery=rpc(old_code,config_path,OLD_SHA,"resume-ingest",baseline=journal.get("baseline") if journal else None,
+                             timeout=old["config"]["source_budget_seconds"]+180,
+                             on_wait=lambda:progress("WAITING_FOR_RECOVERED_WINDOW_PUBLICATION"))
+                result["ingest_recovery"]=recovery
+                if recovery["status"] not in ("INGEST_ALREADY_RUNNING","INGEST_RESUMED_AND_PUBLISHED"):
+                    result["failure"]=recovery.get("failure",dict(code="INGEST_PUBLICATION_NOT_CONFIRMED"))
+                    result["web_switch_attempted"]=False
+                    save(report_path,result)
+                    return result
+                old=rpc(old_code,config_path,OLD_SHA,"inspect")
+                if journal and recovery["status"]=="INGEST_RESUMED_AND_PUBLISHED":
+                    journal["baseline"]["roles"]["ingest"]=old["roles"]["ingest"]
+                    save(journal_path,journal)
             if journal:
-                if (journal.get("format") != FORMAT or journal.get("release") != RELEASE or
-                    journal.get("current_config") != str(config_path) or journal.get("new_code") != str(new_code) or
-                    journal.get("original_config") != current): raise ValueError("WEB_SWITCH_JOURNAL_MISMATCH")
                 baseline = journal["baseline"]
                 require_processing(baseline["roles"], old["roles"])
                 removed = dict(baseline["desired"], roles=[r for r in baseline["desired"]["roles"] if r != "web"])
@@ -557,12 +667,13 @@ def main(argv=None):
     parser.add_argument("--git", default="git")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--rollback", action="store_true")
+    parser.add_argument("--resume-ingest",action="store_true",help="Explicitly resume a stopped 57014 ingest without resetting attempts")
     parser.add_argument("--observe-seconds", type=int, default=45)
     args = parser.parse_args(argv)
     try:
         if not 0 <= args.observe_seconds <= 600: raise ValueError("OBSERVATION_RANGE_INVALID")
         result = install(args.current_config, release=args.release_root, state=args.state_root, apply=args.apply,
-                         rollback=args.rollback, observe_seconds=args.observe_seconds, git_executable=args.git)
+                         rollback=args.rollback, observe_seconds=args.observe_seconds, git_executable=args.git,resume_receiver=args.resume_ingest)
     except BaseException as exc: result = dict(status="USERID_WEB_INSTALL_NOT_COMPLETE", failure=failure(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
     return 2 if result["status"] == "USERID_WEB_INSTALL_NOT_COMPLETE" else 0
