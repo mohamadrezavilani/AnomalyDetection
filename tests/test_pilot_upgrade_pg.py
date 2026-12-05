@@ -145,6 +145,17 @@ class PilotUpgradeNative(unittest.TestCase):
         self.assertEqual(self.checkpoint.read_bytes(),self.checkpoint_before)
         self.assertEqual(web.read(self.config),self.body)
 
+    def test_missing_old_web_and_analysis_are_started_on_the_fixed_release(self):
+        original=self.before['desired']
+        tool.call(self.c,self.old_code,self.config,tool.OLD_SHA,'upgrade-stop')
+        web.save(Path(self.body['runtime']['data_root'])/'desired.json',original)
+        self.assertEqual(self.checkpoint.read_bytes(),self.checkpoint_before)
+        result=self.apply()
+        self.assertEqual(result['status'],'USERID_PILOT_UPGRADED_AND_COLLECTING',result)
+        self.assertEqual(result['initial_job']['attempts'],2)
+        self.assertTrue(all(result['roles'][r]['running'] for r in tool.ROLES))
+        self.assertTrue(result['legacy_site_preserved'])
+
     def test_operator_changed_desired_roles_are_preserved_before_upgrade(self):
         desired=Path(self.body['runtime']['data_root'])/'desired.json'
         changed=dict(web.read(desired),roles=['web','analysis']);web.save(desired,changed)
