@@ -20,6 +20,24 @@ def process(pid, role):
 
 
 class PortableWebInstall(unittest.TestCase):
+    def test_explicit_recovery_requires_owned_known_cancellation_and_unspent_attempts(self):
+        record=dict(instance_id='synthetic',role='ingest',package=tool.OLD_SHA,state='BLOCKED',failure='POSTGRESQL_57014')
+        queue=dict(jobs=[dict(start_ns='1800000000000',attempts=1,fresh=True)])
+        original=deepcopy(queue)
+        self.assertEqual(tool.recovery_job(record,queue,'synthetic'),queue['jobs'][0])
+        self.assertEqual(queue,original)
+        for field,value in [('instance_id','other'),('role','analysis'),('package','other'),
+                            ('state','STOPPED'),('failure','SOURCE_WINDOW_ATTEMPTS_EXHAUSTED')]:
+            altered=dict(record,**{field:value})
+            with self.subTest(field=field),self.assertRaises(ValueError):tool.recovery_job(altered,queue,'synthetic')
+        for attempts in (3,4,-1,True,'1'):
+            altered=deepcopy(queue);altered['jobs'][0]['attempts']=attempts
+            with self.subTest(attempts=attempts),self.assertRaisesRegex(ValueError,'BUDGET_NOT_RESET'):
+                tool.recovery_job(record,altered,'synthetic')
+        for jobs in ([],None,[None]):
+            with self.assertRaisesRegex(ValueError,'PENDING_INGEST_JOB_REQUIRED'):
+                tool.recovery_job(record,dict(jobs=jobs),'synthetic')
+
     def test_role_identity_and_health_are_required(self):
         before={r:process(i+1,r) for i,r in enumerate(tool.PROCESSING)}
         tool.require_processing(before,deepcopy(before))
@@ -76,7 +94,7 @@ class PortableWebInstall(unittest.TestCase):
             body=dict(runtime=dict(code_root=str(root/'code'),data_root=str(root/'pilot/data')))
             path.write_text(json.dumps(body))
             with patch.object(tool,'rpc',return_value={}),patch.object(tool,'stage') as stage:
-                result=tool.install(path)
+                result=tool.install(path,resume_receiver=True)
             self.assertEqual(result['status'],'USERID_WEB_INSTALL_PLAN');stage.assert_not_called()
             self.assertFalse((root/'pilot').exists());self.assertEqual(json.loads(path.read_text()),body)
 
@@ -142,6 +160,8 @@ class PortableWebInstall(unittest.TestCase):
             try:
                 with patch.object(tool,'read',side_effect=AssertionError('heartbeat files must not be opened')):
                     info=tool.role_status(cfg,'ingest')
+                    with self.assertRaisesRegex(ValueError,'INSPECTION_REQUIRES_INACTIVE_ROLE'):
+                        tool.stopped_ingest(cfg)
                 self.assertTrue(info['running']);self.assertEqual(info['token'],'a'*32)
                 self.assertEqual(info['observation'],'CANONICAL_OS_PROCESS_ONLY')
                 self.assertFalse(cfg.data.exists())

@@ -20,6 +20,8 @@ from unittest.mock import patch
 import uuid
 import zipfile
 
+import psycopg
+from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from userid_product.storage import Database
 from userid_product.storage.protocol import FIVE
@@ -112,6 +114,92 @@ class NativeWebInstall(unittest.TestCase):
         self.assertEqual(tool.read(self.current),self.body)
         self.assertGreaterEqual(int(after['source']['next_ns']),int(self.before['source']['next_ns']))
         return after
+
+    def cancel_ingest_publication(self):
+        """Cancel a real frozen worker transaction, never edit its checkpoint."""
+        name='install_cancel_'+uuid.uuid4().hex
+        scope=self.body['runtime']['source_scope']
+        frontier=int(self.inspect()['source']['next_ns'])
+        with psycopg.connect(**self.connection,autocommit=True) as db:
+            db.execute(sql.SQL("""CREATE FUNCTION userid.{}() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  IF NEW.source_scope = {} AND NEW.start_ns >= {} THEN
+                    RAISE SQLSTATE '57014' USING MESSAGE = 'synthetic publication cancellation';
+                  END IF;
+                  RETURN NEW;
+                END $$""").format(sql.Identifier(name),sql.Literal(scope),sql.Literal(frontier)))
+            db.execute(sql.SQL('CREATE TRIGGER {} BEFORE INSERT ON userid.windows FOR EACH ROW EXECUTE FUNCTION userid.{}()')
+                       .format(sql.Identifier(name),sql.Identifier(name)))
+        def clear():
+            with psycopg.connect(**self.connection,autocommit=True) as db:
+                db.execute(sql.SQL('DROP TRIGGER IF EXISTS {} ON userid.windows').format(sql.Identifier(name)))
+                db.execute(sql.SQL('DROP FUNCTION IF EXISTS userid.{}()').format(sql.Identifier(name)))
+        self.addCleanup(clear)
+        until=time.monotonic()+45
+        while time.monotonic()<until:
+            observed=self.inspect()
+            if not observed['roles']['ingest']['running']:break
+            time.sleep(.2)
+        else:self.fail('frozen ingest did not stop after the actual SQL cancellation')
+        record=tool.read(Path(self.body['runtime']['data_root'])/'state/ingest.json')
+        queue=tool.read(Path(self.body['runtime']['data_root'])/'ingest.json')
+        self.assertEqual(record['state'],'BLOCKED',record)
+        self.assertEqual(record['failure'],'POSTGRESQL_57014',record)
+        self.assertEqual(queue['jobs'][0]['attempts'],1)
+        self.assertTrue(queue['jobs'][0]['fresh'])
+        self.assertEqual(queue['jobs'][0]['start_ns'],observed['source']['next_ns'])
+        for role in ('analysis','web'):
+            self.assertTrue(tool.same_process(self.before['roles'][role],observed['roles'][role]))
+        return clear,observed,queue
+
+    def test_known_sql_cancellation_resumes_only_ingest_then_switches_web(self):
+        clear,stopped,queue=self.cancel_ingest_publication()
+        clear()
+        # A normal install must not silently restart collection.
+        blocked=self.install()
+        self.assertEqual(blocked['failure']['code'],'COLLECTOR_CHANGED_OR_NOT_HEALTHY',blocked)
+        self.assertFalse(blocked['web_switch_attempted'])
+        result=self.install(resume_receiver=True)
+        self.assertEqual(result['status'],'USERID_FAMILIAR_WEB_ONLINE',result)
+        recovery=result['ingest_recovery']
+        self.assertEqual(recovery['status'],'INGEST_RESUMED_AND_PUBLISHED',recovery)
+        self.assertFalse(recovery['attempt_budget_reset'])
+        self.assertFalse(recovery['checkpoint_rewritten_by_controller'])
+        self.assertEqual(recovery['checkpoint_before'],queue['jobs'][0])
+        self.assertGreater(int(recovery['source_after']['next_ns']),int(stopped['source']['next_ns']))
+        self.assertNotEqual(result['processing']['ingest']['pid'],self.before['roles']['ingest']['pid'])
+        self.assertEqual(result['processing']['analysis']['pid'],self.before['roles']['analysis']['pid'])
+        self.assertEqual(tool.read(self.current),self.body)
+        backups=list((self.current.parent/'ingest-recovery').glob('*/before.local.json'))
+        self.assertEqual(len(backups),1)
+        self.assertEqual(tool.read(backups[0])['checkpoint'],queue)
+        after=self.inspect()
+        self.assertTrue(after['roles']['ingest']['running'])
+        self.assertFalse(after['roles']['web']['running'])
+        self.assertNotIn('synthetic-install-password',json.dumps(result))
+        self.assertNotIn('token',json.dumps(result))
+
+    def test_repeated_sql_cancellation_keeps_attempts_and_never_switches_web(self):
+        _,stopped,queue=self.cancel_ingest_publication()
+        for attempts in (2,3):
+            result=self.install(resume_receiver=True)
+            self.assertEqual(result['status'],'USERID_WEB_INSTALL_NOT_COMPLETE',result)
+            self.assertFalse(result['web_switch_attempted'])
+            self.assertEqual(result['failure']['code'],'POSTGRESQL_57014',result)
+            recovery=result['ingest_recovery']
+            self.assertEqual(recovery['status'],'INGEST_RECOVERY_STOPPED')
+            self.assertFalse(recovery['attempt_budget_reset'])
+            self.assertEqual(recovery['checkpoint_after'],dict(queue['jobs'][0],attempts=attempts))
+            observed=self.inspect()
+            self.assertEqual(observed['source']['next_ns'],stopped['source']['next_ns'])
+            self.assertFalse(observed['roles']['ingest']['running'])
+            for role in ('analysis','web'):
+                self.assertTrue(tool.same_process(self.before['roles'][role],observed['roles'][role]))
+        exhausted=self.install(resume_receiver=True)
+        self.assertEqual(exhausted['failure']['code'],'SOURCE_ATTEMPT_BUDGET_NOT_RESET',exhausted)
+        self.assertFalse(exhausted['web_switch_attempted'])
+        self.assertEqual(tool.read(Path(self.body['runtime']['data_root'])/'ingest.json')['jobs'][0]['attempts'],3)
+        self.assertEqual(tool.read(self.current),self.body)
 
     def test_switch_is_persistent_idempotent_and_manual_undo_preserves_collection(self):
         plan=tool.install(self.current,release=self.new_code,state=self.state)
