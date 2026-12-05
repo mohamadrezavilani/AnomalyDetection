@@ -13,6 +13,7 @@ import base64
 from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -56,34 +57,19 @@ def failure(exc):
     return result
 
 
-def shared_stream(path):
-    """Windows readers allow atomic rename while observing heartbeat files.
+def snapshot_stream(path):
+    """Close static/control file handles before JSON parsing or consumption.
 
-    https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew
-    https://docs.python.org/3.12/library/msvcrt.html#msvcrt.open_osfhandle
+    Active heartbeat files are never opened: role_status uses OS processes.
+    Delete sharing alone does not permit MoveFileEx replacement of an open
+    destination on Windows (CPython issue 90161).
     """
-    if os.name != "nt": return Path(path).open("rb")
-    import ctypes
-    import msvcrt
-    from ctypes import wintypes
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    create = kernel.CreateFileW
-    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                       wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    create.restype = wintypes.HANDLE
-    handle = create(str(path), 0x80000000, 7, None, 3, 0, None)
-    if handle == ctypes.c_void_p(-1).value: raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY | getattr(os, "O_NOINHERIT", 0))
-    except BaseException:
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]; kernel.CloseHandle(handle)
-        raise
-    return os.fdopen(fd, "rb")
+    return io.BytesIO(Path(path).read_bytes())
 
 
 def read(path, default=None):
     try:
-        with shared_stream(path) as stream: return json.loads(stream.read().decode("utf-8-sig"))
+        with snapshot_stream(path) as stream: return json.loads(stream.read().decode("utf-8-sig"))
     except FileNotFoundError: return default
 
 
@@ -125,10 +111,42 @@ def file_lock(path):
             else: fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def role_status(cfg, role):
-    from userid_product.runtime.processes import owned
-    info = read(cfg.data/"state"/(role+".json"), {}) or {}
-    return dict(info, running=owned(cfg, role, info))
+def role_candidate(rows, expected, instance, role):
+    candidates=[]
+    for row in rows:
+        argv=row.get("argv") or []
+        if len(argv)!=len(expected) or argv[1:-1]!=expected[1:-1]: continue
+        token=argv[-1]
+        if not isinstance(token,str) or not re.fullmatch(r"[a-f0-9]{32}",token): continue
+        candidates.append(dict(pid=row["pid"],parent_pid=row["ppid"],created_at=row["created_at"],
+                               token=token,instance_id=instance,role=role))
+    if len({r["token"] for r in candidates})>1: raise ValueError("RUNTIME_ROLE_PROCESS_AMBIGUOUS")
+    # Windows venv launcher and base interpreter may have identical argv. The
+    # leaf is the runtime process, not its waiting launcher.
+    parents={r["parent_pid"] for r in candidates}
+    leaves=[r for r in candidates if r["pid"] not in parents]
+    if len(leaves)>1: raise ValueError("RUNTIME_ROLE_PROCESS_AMBIGUOUS")
+    return leaves[0] if leaves else {}
+
+
+def process_rows():
+    import psutil
+    rows=[]
+    for proc in psutil.process_iter(["pid","ppid","name","create_time","status"]):
+        try:
+            if not (proc.info.get("name") or "").lower().startswith("python") or proc.info.get("status")==psutil.STATUS_ZOMBIE: continue
+            rows.append(dict(pid=proc.pid,ppid=proc.info["ppid"],created_at=proc.info["create_time"],argv=proc.cmdline()))
+        except psutil.Error: continue
+    return rows
+
+
+def role_status(cfg, role, rows=None):
+    from userid_product.runtime.processes import command,owned
+    if rows is None: rows=process_rows()
+    info=role_candidate(rows,command(cfg,role,"0"*32),cfg.instance,role)
+    running=bool(info and owned(cfg,role,info))
+    return dict(info,running=running,state="PROCESS_RUNNING" if running else "NOT_RUNNING",
+                failure=None,failure_observed=False,observation="CANONICAL_OS_PROCESS_ONLY")
 
 
 def same_process(first, second):
@@ -139,7 +157,7 @@ def same_process(first, second):
 def require_processing(before, after):
     for role in PROCESSING:
         if (not same_process(before[role], after[role]) or after[role].get("failure") or
-            after[role].get("state") not in ("WAITING","RUNNING","RECEIVING","ANALYZING")):
+            after[role].get("state") not in ("WAITING","RUNNING","RECEIVING","ANALYZING","PROCESS_RUNNING")):
             raise ValueError("COLLECTOR_CHANGED_OR_NOT_HEALTHY")
 
 
@@ -187,8 +205,13 @@ def launch_web(cfg):
     until = time.monotonic()+40
     while time.monotonic() < until:
         current = role_status(cfg, "web")
-        if current.get("token") == token and current["running"] and current.get("state") == "WEB_LISTENING": return current
-        if child.poll() is not None or current.get("token") == token and current.get("state") == "BLOCKED": break
+        if current.get("token") == token and current["running"]:
+            try:
+                if json.loads(http(cfg.body,"/healthz"))["service"]=="userid_web":
+                    ready=role_status(cfg,"web")
+                    if ready["running"] and ready.get("token")==token:return dict(ready,state="WEB_LISTENING")
+            except (HTTPError,URLError,OSError):pass
+        if child.poll() is not None and child.returncode!=0: break
         time.sleep(.2)
     raise ValueError("WEB_START_NOT_CONFIRMED")
 
@@ -201,8 +224,8 @@ def control(envelope):
     info = package_info(root)
     if info["package"]["source_sha256"] != envelope["sha"]: raise ValueError("PINNED_RUNTIME_REQUIRED")
     if action == "package": return info
-    # Observer changes are confined to this short-lived controller process.
-    # Running runtime files and worker Python modules are never patched.
+    # Static control reads only. Live heartbeat files are never opened by this
+    # observer; doing so could block the immutable Windows worker's writer.
     from userid_product.runtime import files, processes, operations
     files.read = processes.read = operations.read = read
     from userid_product.runtime.config import Settings
@@ -222,7 +245,8 @@ def control(envelope):
             save(cfg.data/"desired.json", dict(roles=[], restart_counts={}))
         return dict(status="WEB_CONTROL_READY", source=snapshot(cfg))
     processes.require_prepared(cfg)
-    roles = {r: role_status(cfg, r) for r in processes.ROLES}
+    rows=process_rows()
+    roles = {r: role_status(cfg, r, rows) for r in processes.ROLES}
     if action == "inspect":
         return dict(**info, config=cfg.body, config_hash=cfg.config_hash, roles=roles,
                     desired=read(cfg.data/"desired.json", {}), source=snapshot(cfg))
@@ -491,7 +515,7 @@ def install(current_config, *, release=None, state=None, apply=False, rollback=F
             result.update(processing_pids_preserved=True, source_cursor_rewound=False,
                           source_before=old["source"], source_after=after["source"],
                           source_advanced=int(after["source"]["next_ns"])>int(old["source"]["next_ns"]),
-                          processing={r:{k:after["roles"][r].get(k) for k in ("pid","state","running","failure")} for r in PROCESSING},
+                          processing={r:{k:after["roles"][r].get(k) for k in ("pid","state","running","failure","failure_observed","observation")} for r in PROCESSING},
                           old_site=new_health)
         except BaseException as exc:
             result["failure"] = failure(exc)
@@ -511,7 +535,7 @@ def install(current_config, *, release=None, state=None, apply=False, rollback=F
             result["status"] = "USERID_WEB_INSTALL_NOT_COMPLETE"
             try:
                 final = rpc(old_code, config_path, OLD_SHA, "inspect")
-                result["processing"]={r:{k:final["roles"][r].get(k) for k in ("pid","state","running","failure")} for r in PROCESSING}
+                result["processing"]={r:{k:final["roles"][r].get(k) for k in ("pid","state","running","failure","failure_observed","observation")} for r in PROCESSING}
                 result["processing_pids_preserved"]=all(same_process(old["roles"][r],final["roles"][r]) for r in PROCESSING)
                 result["source_after"]=final["source"]
             except Exception: result["processing_observation"]="UNAVAILABLE"

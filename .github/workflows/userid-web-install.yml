@@ -26,7 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Guards, atomic writes and actual Windows delete sharing
+      - run: python -m pip install -r requirements-userid-runtime.txt
+      - name: Guards, closed snapshots and actual Windows process-only observation
         run: python -B -m unittest -v tests.test_web_only_install
   native:
     strategy:

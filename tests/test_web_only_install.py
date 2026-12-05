@@ -3,8 +3,11 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import subprocess
+import sys
+import time
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -58,10 +61,10 @@ class PortableWebInstall(unittest.TestCase):
             with patch.object(tool.os,'replace',side_effect=transient):tool.save(path,{'revision':2})
             self.assertEqual(tool.read(path),{'revision':2});self.assertEqual(len(list(Path(name).iterdir())),1)
 
-    def test_shared_reader_does_not_block_replacement_including_on_windows(self):
+    def test_static_snapshot_consumption_holds_no_file_handle_on_windows(self):
         with tempfile.TemporaryDirectory() as name:
             path=Path(name)/'state.json';tool.save(path,{'revision':1})
-            with tool.shared_stream(path) as old:
+            with tool.snapshot_stream(path) as old:
                 tool.save(path,{'revision':2})
                 self.assertEqual(json.loads(old.read()),{'revision':1})
             self.assertEqual(tool.read(path),{'revision':2})
@@ -118,3 +121,28 @@ class PortableWebInstall(unittest.TestCase):
                 tool.stage(target)
                 (target/'synthetic.txt').write_text('changed')
                 with self.assertRaisesRegex(ValueError,'LOCAL_CHANGES'):tool.stage(target)
+
+    def test_windows_launcher_leaf_and_ambiguous_role_tokens(self):
+        command=['python','-m','synthetic','--token','0'*32]
+        rows=[dict(pid=10,ppid=1,created_at=1.,argv=command),dict(pid=11,ppid=10,created_at=1.1,argv=command)]
+        self.assertEqual(tool.role_candidate(rows,command,'synthetic','ingest')['pid'],11)
+        wrong=dict(pid=20,ppid=1,created_at=2.,argv=command[:-1]+['a'*32])
+        with self.assertRaisesRegex(ValueError,'AMBIGUOUS'):tool.role_candidate(rows+[wrong],command,'synthetic','ingest')
+
+    def test_actual_process_observer_never_opens_heartbeat_files(self):
+        from userid_product.runtime.processes import command
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);package=root/'userid_product/runtime';package.mkdir(parents=True)
+            (root/'userid_product/__init__.py').write_text('')
+            (package/'__init__.py').write_text('')
+            (package/'__main__.py').write_text('import time; time.sleep(30)')
+            cfg=SimpleNamespace(body={'python_executable':sys.executable},path=root/'deployment.json',instance='synthetic',data=root/'not-created')
+            child=subprocess.Popen(command(cfg,'ingest','a'*32),cwd=root,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                   env={**os.environ,'PYTHONPATH':''})
+            try:
+                with patch.object(tool,'read',side_effect=AssertionError('heartbeat files must not be opened')):
+                    info=tool.role_status(cfg,'ingest')
+                self.assertTrue(info['running']);self.assertEqual(info['token'],'a'*32)
+                self.assertEqual(info['observation'],'CANONICAL_OS_PROCESS_ONLY')
+                self.assertFalse(cfg.data.exists())
+            finally:child.terminate();child.wait(10)
