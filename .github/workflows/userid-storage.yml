@@ -8,6 +8,7 @@ on:
       - 'tests/test_userid_web*'
       - 'tests/userid_web_fixtures.py'
       - 'tests/test_userid_storage*'
+      - 'tests/test_expiry_lookup*'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
       - 'tests/userid_analysis_fixtures.py'
@@ -31,6 +32,7 @@ on:
       - 'tests/test_userid_web*'
       - 'tests/userid_web_fixtures.py'
       - 'tests/test_userid_storage*'
+      - 'tests/test_expiry_lookup*'
       - 'tests/userid_storage_fixtures.py'
       - 'tests/test_userid_analysis*'
       - 'tests/userid_analysis_fixtures.py'
@@ -53,6 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         postgres: ['16', '18']
     services:
@@ -73,12 +76,14 @@ jobs:
       P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_ci user=p24_userid_test_owner password=test-only-userid-ci'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install independent storage dependencies
         run: python -m pip install -r requirements-userid-web.txt
       - name: Exercise actual transactions, contention, rollback, revisions and fences
-        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg
+        run: python -B -m unittest -v tests.test_userid_storage_pg tests.test_userid_analysis_pg tests.test_userid_web_pg tests.test_expiry_lookup_pg tests.test_expiry_lookup_scale_pg
       - name: Verify preserved legacy runtime bytes
         run: python -B -c "from compact_product.version import verify; print(verify())"

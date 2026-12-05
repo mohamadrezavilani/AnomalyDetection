@@ -20,6 +20,26 @@ from .database import lock_key
 from .protocol import FIVE, StorageLimits, aligned, bounded_int, ns
 
 
+# Keep the behavior lookup parameterized by each due request. OFFSET 0 prevents
+# flattening this lookup into a hash join over every historical behavior. TIDs
+# are used only inside this one statement, never as persisted request identity.
+EXPIRY_DUE = """WITH due AS MATERIALIZED(SELECT r.ctid AS row_tid FROM userid.requests r
+    JOIN LATERAL(SELECT b.body->>'state' AS state FROM userid.behaviors b
+        WHERE b.source_scope=r.source_scope AND b.behavior_key=r.behavior_key OFFSET 0) b ON true
+    WHERE r.source_scope=%s AND r.lifecycle='OPEN' AND r.deadline_ns<=%s AND b.state<>'PENDING'
+    ORDER BY r.deadline_ns,r.request_id LIMIT %s)
+    """
+EXPIRY_SEAL = EXPIRY_DUE + """UPDATE userid.requests r SET state=NULL,lifecycle='SEALED'
+    WHERE r.source_scope=%s AND r.ctid=ANY(ARRAY(SELECT row_tid FROM due)) RETURNING 1"""
+EXPIRY_SEAL_READ = EXPIRY_DUE + """SELECT r.ctid FROM userid.requests r
+    WHERE r.source_scope=%s AND r.ctid=ANY(ARRAY(SELECT row_tid FROM due))"""
+EXPIRY_REMAINING = """SELECT r.*,b.body FROM userid.requests r
+    JOIN LATERAL(SELECT b.body FROM userid.behaviors b
+        WHERE b.source_scope=r.source_scope AND b.behavior_key=r.behavior_key OFFSET 0) b ON true
+    WHERE r.source_scope=%s AND r.lifecycle='OPEN' AND r.deadline_ns<=%s
+    ORDER BY r.deadline_ns,r.request_id LIMIT %s"""
+
+
 class Repository:
     def __init__(self, database, *, limits=StorageLimits()):
         database.guard()
@@ -191,15 +211,10 @@ class Repository:
                 copier.write_row(row)
 
     def _expire(self, source_scope, watermark, now):
-        sealed = self.conn.execute("""WITH due AS(SELECT r.source_scope,r.request_id FROM userid.requests r
-            JOIN userid.behaviors b USING(source_scope,behavior_key) WHERE r.source_scope=%s AND r.lifecycle='OPEN'
-            AND r.deadline_ns<=%s AND b.body->>'state'<>'PENDING' ORDER BY r.deadline_ns,r.request_id LIMIT %s)
-            UPDATE userid.requests r SET state=NULL,lifecycle='SEALED' FROM due
-            WHERE r.source_scope=due.source_scope AND r.request_id=due.request_id RETURNING 1""",
-            (source_scope,watermark,self.limits.expiry_batch)).fetchall()
+        sealed = self.conn.execute(EXPIRY_SEAL,
+            (source_scope,watermark,self.limits.expiry_batch,source_scope)).fetchall()
         budget = max(0,self.limits.expiry_batch-len(sealed))
-        rows = self.conn.execute("""SELECT r.*,b.body FROM userid.requests r JOIN userid.behaviors b USING(source_scope,behavior_key)
-            WHERE r.source_scope=%s AND r.lifecycle='OPEN' AND r.deadline_ns<=%s ORDER BY r.deadline_ns,r.request_id LIMIT %s""",
+        rows = self.conn.execute(EXPIRY_REMAINING,
             (source_scope,watermark,budget)).fetchall()
         expired = []
         for previous in rows:

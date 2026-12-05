@@ -117,7 +117,16 @@ class NativeRuntime(SourceLockOracles,PublicationFenceOracles,unittest.TestCase)
 
     def cleanup_processes(self):
         if any(v["running"] for v in status(self.cfg).values()):
-            stop(self.cfg)
+            # The live supervisor also briefly owns control.lock. A cleanup
+            # collision is retried; actual stop failures still fail the test.
+            until=time.monotonic()+5
+            while True:
+                try:
+                    stop(self.cfg)
+                    break
+                except ValueError as exc:
+                    if str(exc)!="CONTROLLER_BUSY" or time.monotonic()>=until:raise
+                    time.sleep(.05)
         save(self.cfg.data / "archive-desired.json", dict(enabled=False))
         from userid_product.runtime.archive import archive_running
         wait(lambda: not archive_running(self.cfg), 15)
