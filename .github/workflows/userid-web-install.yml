@@ -3,12 +3,15 @@ on:
   pull_request:
     paths:
       - 'tools/install_userid_web.py'
+      - 'tools/install_userid_viewer.py'
+      - 'tools/inspect_userid_cases.py'
       - 'tools/inspect_userid_ingest.py'
       - 'tools/upgrade_userid_pilot.py'
       - 'tools/upgrade_userid_views.py'
       - 'tools/inspect_userid_web.py'
       - 'tests/test_userid_views_upgrade*'
       - 'tests/test_userid_filter_index_pg.py'
+      - 'tests/test_userid_viewer_launch_pg.py'
       - 'tests/test_inspect_userid_web.py'
       - 'tests/test_web_only_install*'
       - 'tests/test_ingest_inspection*'
@@ -18,12 +21,15 @@ on:
     branches: [main]
     paths:
       - 'tools/install_userid_web.py'
+      - 'tools/install_userid_viewer.py'
+      - 'tools/inspect_userid_cases.py'
       - 'tools/inspect_userid_ingest.py'
       - 'tools/upgrade_userid_pilot.py'
       - 'tools/upgrade_userid_views.py'
       - 'tools/inspect_userid_web.py'
       - 'tests/test_userid_views_upgrade*'
       - 'tests/test_userid_filter_index_pg.py'
+      - 'tests/test_userid_viewer_launch_pg.py'
       - 'tests/test_inspect_userid_web.py'
       - 'tests/test_web_only_install*'
       - 'tests/test_ingest_inspection*'

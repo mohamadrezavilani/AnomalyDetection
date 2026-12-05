@@ -18,9 +18,13 @@ class NativeViewsUpgrade(unittest.TestCase):
         collector=os.environ.get('P24_VIEWS_COLLECTOR_REF','c8f1fc08e0cd251ee75a5bb62a2ff1f9e373dfb9')
         web=os.environ.get('P24_VIEWS_WEB_REF',tool.RELEASE)
         change=patch.object(tool,'RELEASE',web);change.start();cls.addClassCleanup(change.stop)
-        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_web.py'));c.OLD_SHA=tool.ACCEPTED[1]
+        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_viewer.py'));c.OLD_SHA=tool.ACCEPTED[1]
         for name,value in [('tool',c),('OLD_COMMIT',collector)]:
             p=patch.object(fixture,name,value);p.start();cls.addClassCleanup(p.stop)
+        from .userid_runtime_fixtures import change
+        configure=fixture.configuration
+        def lan_configuration(*args,**kw):return change(configure(*args,**kw),bind_host='0.0.0.0')
+        p=patch.object(fixture,'configuration',side_effect=lan_configuration);p.start();cls.addClassCleanup(p.stop)
         cls.c=c
         fixture.NativeWebInstall.setUpClass.__func__(cls)
 
@@ -31,12 +35,20 @@ class NativeViewsUpgrade(unittest.TestCase):
     preserved=fixture.NativeWebInstall.preserved
 
     def install(self,**kwargs):
-        return tool.install(self.current,controller=Path(tool.__file__).with_name('install_userid_web.py'),
+        return tool.install(self.current,controller=Path(tool.__file__).with_name('install_userid_viewer.py'),
                             release=self.new_code,state=self.state,apply=True,observe_seconds=2,**kwargs)
 
     def test_switch_and_rollback_preserve_collectors_checkpoint_and_analysis_progress(self):
         before=self.inspect()
+        source_secret=Path(self.body['secrets_file']).read_bytes()
         result=self.install();self.assertEqual(result['status'],'USERID_OPERATOR_VIEWS_ONLINE',result)
+        self.assertFalse(result['login_required']);self.assertTrue(result['web_credentials_removed'])
+        new_config=self.c.read(self.new_config);opened=self.c.read(new_config['secrets_file'])
+        self.assertNotIn('web_auth',opened)
+        self.assertEqual(source_secret,Path(self.body['secrets_file']).read_bytes())
+        from urllib.request import build_opener,ProxyHandler
+        with build_opener(ProxyHandler({})).open('http://127.0.0.1:5022/cases?view=services',timeout=6) as response:
+            self.assertEqual(response.status,200);self.assertIsNone(response.headers.get('WWW-Authenticate'))
         self.assertTrue(result['processing_all_running']);self.assertTrue(result['processing_pids_preserved'])
         after=self.preserved()
         until=time.monotonic()+15
@@ -52,7 +64,7 @@ class NativeViewsUpgrade(unittest.TestCase):
         self.assertFalse(undone['source_attempts_reset']);self.assertFalse(undone['checkpoint_rewritten_by_controller'])
 
     def test_read_failure_after_switch_restores_previous_web_without_stopping_processing(self):
-        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_web.py'))
+        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_viewer.py'))
         def fail(config,*,familiar):
             if familiar:raise ValueError('SYNTHETIC_VIEWS_CHECK_FAILED')
             return {'/readiness':200}
@@ -79,7 +91,7 @@ class NativeViewsUpgrade(unittest.TestCase):
         self.assertTrue(self.c.same_process(stopped['roles']['analysis'],self.inspect()['roles']['analysis']))
 
     def test_failed_index_attempt_resumes_same_staged_web_and_profiles_installed_reader(self):
-        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_web.py'))
+        c,_=tool.load_controller(Path(tool.__file__).with_name('install_userid_viewer.py'))
         rpc=c.rpc
         def fail_index(root,config,sha,action,**kw):
             if action=='index':raise c.ControllerFailure(dict(error_type='LockNotAvailable',sqlstate='55P03'))
@@ -93,9 +105,10 @@ class NativeViewsUpgrade(unittest.TestCase):
         self.assertEqual(result['status'],'USERID_OPERATOR_VIEWS_ONLINE',result)
         self.assertTrue(result['setup_baseline_refreshed'])
         self.assertTrue(result['web_profile_after']['all_pages_read_ok'])
-        self.assertEqual(result['web_profile_after']['runtime_build'],'USERID-RUNTIME-20261205-VIEWS1')
+        self.assertEqual(result['web_profile_after']['runtime_build'],'USERID-RUNTIME-20261205-VIEWER2')
         self.assertEqual(result['web_profile_after']['unknown_definition'],'DESTINATION_ABSENT')
         self.assertEqual(result['web_profile_after']['coverage']['windows'],0)
         self.assertTrue(Path(result['web_profile_report']).is_file())
+        self.assertTrue(all(v['http_status']==200 for v in result['web_profile_after']['cases'].values()))
         self.preserved()
         self.assertGreaterEqual(int(self.inspect()['source']['next_ns']),int(before['source']['next_ns']))
