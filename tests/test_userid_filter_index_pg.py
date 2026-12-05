@@ -45,6 +45,11 @@ class FilterIndexRecovery(WebFixture,unittest.TestCase):
         with psycopg.connect(**self.connection,autocommit=True) as snapshot,ThreadPoolExecutor(max_workers=1) as pool:
             snapshot.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
             snapshot.execute('SELECT count(*) FROM userid.behaviors').fetchone()
+            old=pool.submit(prepare_filters,self.connection,expected_database=self.connection['dbname'],instance_id='wp02-native-test',apply=True)
+            with self.assertRaises(psycopg.errors.LockNotAvailable):old.result(5)
+            name=next(iter(FILTER_INDEXES))
+            invalid=tool.filter_index_catalog(self.db.conn,name,FILTER_INDEXES[name])
+            self.assertFalse(invalid['valid']);self.assertTrue(invalid['ready'])
             future=pool.submit(tool.prepare_filter_indexes,self.cfg,budget_seconds=10)
             until=time.monotonic()+4;phase=None
             try:
@@ -57,6 +62,7 @@ class FilterIndexRecovery(WebFixture,unittest.TestCase):
                 time.sleep(1.2);self.assertFalse(future.done())
             finally:snapshot.execute('COMMIT')
             result=future.result(7)
+        self.assertEqual(result['indexes'][name]['operation'],'REINDEX_CONCURRENTLY')
         self.assertEqual(result['ddl_lock_timeout_ms'],0)
         self.assertEqual(self.db.conn.execute('SHOW statement_timeout').fetchone()['statement_timeout'],'500ms')
         self.assertEqual(self.db.conn.execute('SHOW lock_timeout').fetchone()['lock_timeout'],'125ms')
