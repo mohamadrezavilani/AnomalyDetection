@@ -50,6 +50,12 @@ class CaseInspection(WebFixture,unittest.TestCase):
         for view in ('services','users','all'):
             for version in ('before','after'):
                 with self.app.extensions['userid_gateway'].session() as reader:
+                    # The frozen broken reader is a diagnostic comparator. It
+                    # may exceed the page deadline this repair addresses;
+                    # allow a bounded baseline measurement without changing
+                    # the repaired reader's normal three-second page budget.
+                    if version=='before':reader.deadline=time.monotonic()+20
+                    else:self.assertEqual(reader.config.read_budget_ms,3000)
                     count=[];many=reader.many
                     def measured(sql,args=()):
                         if 'WITH candidates AS' in sql or 'WITH eligible AS' in sql:count.append(1)
