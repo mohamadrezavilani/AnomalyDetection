@@ -113,6 +113,7 @@ class PilotUpgradeNative(unittest.TestCase):
         self.assertEqual(result['initial_job']['attempts'],2)
         self.assertFalse(result['source_attempts_reset'])
         self.assertFalse(result['checkpoint_rewritten_by_controller'])
+        self.assertTrue(result['read_qualification']['pages_ready'])
         self.assertEqual(result['model_version'],self.before['model'])
         self.assertTrue(result['legacy_site_preserved'])
         self.assertEqual(result['ip_search']['status'],'IP_INDEX_READY')
@@ -141,6 +142,15 @@ class PilotUpgradeNative(unittest.TestCase):
         self.assertEqual(result['failure']['code'],'NEW_EXPIRY_READ_QUALIFICATION_FAILED',result)
         after=self.status(self.old_code,tool.OLD_SHA)
         for r in ('web','analysis'):self.assertTrue(web.same_process(self.before['roles'][r],after['roles'][r]))
+        self.assertEqual(self.checkpoint.read_bytes(),self.checkpoint_before)
+        self.assertEqual(web.read(self.config),self.body)
+
+    def test_operator_changed_desired_roles_are_preserved_before_upgrade(self):
+        desired=Path(self.body['runtime']['data_root'])/'desired.json'
+        changed=dict(web.read(desired),roles=['web','analysis']);web.save(desired,changed)
+        result=self.apply()
+        self.assertEqual(result['failure']['code'],'PILOT_DESIRED_STATE_CHANGED',result)
+        self.assertEqual(web.read(desired),changed)
         self.assertEqual(self.checkpoint.read_bytes(),self.checkpoint_before)
         self.assertEqual(web.read(self.config),self.body)
 

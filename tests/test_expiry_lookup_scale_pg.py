@@ -58,7 +58,11 @@ class TwoMillionExpiryLookup(unittest.TestCase):
                 conn.execute("""INSERT INTO userid.behaviors SELECT %s,md5(n::text)||md5(('b'||n)::text),
                     json_build_object('state',CASE WHEN n%%10=0 THEN 'PENDING' ELSE 'COMPLETE' END,
                     'payload',repeat(md5(n::text),80)) FROM generate_series(1,2000000)n""",(scope,))
-                conn.execute('VACUUM ANALYZE userid.requests');conn.execute('VACUUM ANALYZE userid.behaviors')
+                # Docker's default /dev/shm is 64 MiB. Parallel maintenance can
+                # request a segment just larger than that; SQL query planning
+                # retains its normal parallel settings throughout this probe.
+                conn.execute('VACUUM (ANALYZE,PARALLEL 0) userid.requests')
+                conn.execute('VACUUM (ANALYZE,PARALLEL 0) userid.behaviors')
                 params=(scope,10**18,60000)
                 before_selection=conn.execute(LEGACY_DUE+"SELECT count(*) AS n,md5(string_agg(request_id,',' ORDER BY request_id)) AS digest FROM due",params).fetchone()
                 before=conn.execute('EXPLAIN (ANALYZE,FORMAT JSON) '+LEGACY_READ,params).fetchone()['QUERY PLAN'][0]

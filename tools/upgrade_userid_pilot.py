@@ -78,10 +78,22 @@ def read_qualification(cfg):
                 for child in node.get('Plans',[]):visit(child)
             visit(raw['Plan'])
             results[name]=dict(seconds=time.monotonic()-began,rows=raw['Plan']['Actual Rows'],scans=labels[:40])
-        after=db.conn.execute('SELECT next_ns,publication_epoch FROM userid.sources WHERE source_scope=%s',(cfg.scope,)).fetchone()
         no_scan=all(not any(s['Node Type']=='Seq Scan' and s['visited_rows']>10000 for s in r['scans']) for r in results.values())
-        return dict(qualified=before==after and no_scan and all(r['seconds']<=15 for r in results.values()),
-                    queries=results,source_unchanged=before==after,read_only=True,
+        # Exercise the actual page readers before taking down the current web.
+        # Flask's in-process GET client opens no listener and writes no feedback.
+        from userid_product.web import create_app
+        from userid_product.web.config import WebConfig
+        private=cfg.secrets()
+        app=create_app(WebConfig(cfg.runtime['database_name'],cfg.instance,cfg.scope,reviewer=cfg.body['reviewer']),
+                       private['database'],secret_key=private['web_secret'])
+        pages={}
+        with app.test_client() as client:
+            for path in ('/','/users','/cases','/signals','/readiness'):
+                began=time.monotonic();response=client.get(path)
+                pages[path]=dict(status=response.status_code,seconds=time.monotonic()-began)
+        after=db.conn.execute('SELECT next_ns,publication_epoch FROM userid.sources WHERE source_scope=%s',(cfg.scope,)).fetchone()
+        return dict(qualified=before==after and no_scan and all(r['seconds']<=15 for r in results.values()) and all(v['status']==200 for v in pages.values()),
+                    queries=results,pages=pages,pages_ready=all(v['status']==200 for v in pages.values()),source_unchanged=before==after,read_only=True,
                     postgresql_serialization_measured=serialized,source_attempt_consumed=False,
                     full_ingestion_qualified=False)
     finally:db.close()
@@ -127,6 +139,8 @@ def control(envelope,c):
         with c.file_lock(cfg.data/'control.lock'):
             desired=c.read(cfg.data/'desired.json',{})
             if set(desired.get('roles',[]))-set(ROLES):raise ValueError('PILOT_DESIRED_STATE_CHANGED')
+            if values.get('desired') is not None and desired not in (values['desired'],dict(values['desired'],roles=[])):
+                raise ValueError('PILOT_DESIRED_STATE_CHANGED')
             c.save(cfg.data/'desired.json',dict(desired,roles=[]))
             for r in ROLES:
                 if roles[r]['running']:c.save(cfg.data/'state'/(r+'.stop.json'),dict(token=roles[r]['token']))
@@ -196,7 +210,8 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
     data=Path(body['runtime']['data_root']).resolve()
     state=Path(state_root).resolve() if state_root else data.parent/'upgrade-expiry1'
     target=Path(release_root).resolve() if release_root else Path(body['runtime']['code_root']).resolve().parent/('userid-product-'+RELEASE[:7])
-    if any(a==b or a.is_relative_to(b) or b.is_relative_to(a) for a,b in ((target,data),(state,data),(state,target))):
+    code=Path(body['runtime']['code_root']).resolve()
+    if any(a==b or a.is_relative_to(b) or b.is_relative_to(a) for a,b in ((target,data),(state,data),(state,target),(state,code))):
         raise ValueError('UPGRADE_PATHS_OVERLAP')
     if not apply:return dict(status='USERID_PILOT_UPGRADE_PLAN',release_commit=RELEASE,new_root=str(target),
         source_attempt_consumed=False,workers_changed=False,database_mutated=False)
@@ -221,6 +236,7 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                 old_root=Path(body['runtime']['code_root']).resolve()
                 old=call(c,old_root,config,OLD_SHA,'upgrade-status')
                 if not old['prepared']:raise ValueError('PILOT_OWNER_MISMATCH')
+                if set(old['desired'].get('roles',[]))!=set(ROLES):raise ValueError('PILOT_DESIRED_STATE_CHANGED')
                 if old['roles']['ingest']['running'] or any(old['roles'][r]['running'] for r in ('supervisor','history')):
                     raise ValueError('KNOWN_PAUSED_SOURCE_REQUIRED')
                 if not all(old['roles'][r]['running'] for r in ('web','analysis')):raise ValueError('PILOT_WEB_AND_ANALYSIS_REQUIRED')
@@ -247,10 +263,11 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                 restored_old(c,config,journal);c.save(journal_path,journal)
                 result.update(status='USERID_PREVIOUS_PILOT_RESTORED',ingest_left_paused=True)
             else:
+                prior_phase=journal['phase'];prior_roles=journal.get('new_roles',{})
                 current=c.read(config)
                 if current==journal['original_config']:
                     progress('STOPPING_USERID_PILOT_ONLY')
-                    call(c,journal['old_root'],config,OLD_SHA,'upgrade-stop',dict(roles=journal['old_roles']),timeout=55)
+                    call(c,journal['old_root'],config,OLD_SHA,'upgrade-stop',dict(roles=journal['old_roles'],desired=journal['original_desired']),timeout=55)
                     journal['phase']='OLD_ROLES_STOPPED';c.save(journal_path,journal);switched=True
                     c.save(config,journal['new_config']);journal['phase']='CURRENT_CONFIG_UPDATED';c.save(journal_path,journal)
                     progress('CURRENT_CONFIG_UPDATED')
@@ -262,12 +279,19 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                 journal['phase']='WEB_ONLINE';c.save(journal_path,journal)
                 progress('FAMILIAR_SITE_ONLINE',url='http://127.0.0.1:5022/',web_pid=web['pid'])
                 analysis=call(c,target,config,NEW_SHA,'upgrade-start',dict(role='analysis'))
+                launch_before=call(c,target,config,NEW_SHA,'upgrade-status')
+                if int(launch_before['source']['next_ns'])<int(journal['initial_source']['next_ns']):raise ValueError('SOURCE_CURSOR_MOVED_BACKWARDS')
+                continued=(prior_phase in ('ONLINE','SOURCE_CONFIRMED') and 'ingest' in prior_roles
+                    and c.same_process(prior_roles['ingest'],launch_before['roles']['ingest']))
                 ingest=call(c,target,config,NEW_SHA,'upgrade-start',dict(role='ingest'))
                 started=dict(web=web,analysis=analysis,ingest=ingest)
+                journal['new_roles']=started;c.save(journal_path,journal)
                 def check_roles(observed):
                     if not all(c.same_process(started[r],observed['roles'][r]) for r in ROLES):
                         raise ValueError('UPGRADED_PILOT_ROLE_STOPPED_OR_CHANGED')
-                until=time.monotonic()+body['source_budget_seconds']+120
+                # If already caught up, allow the next five-minute window to
+                # become available as well as one normal bounded source read.
+                until=time.monotonic()+300+body['source_budget_seconds']+120
                 while True:
                     observed=call(c,target,config,NEW_SHA,'upgrade-status')
                     if not observed['roles']['ingest']['running']:
@@ -275,11 +299,13 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                         code=stopped['record'].get('failure')
                         raise ValueError(code if isinstance(code,str) and re.fullmatch('[A-Z0-9_]{1,100}',code) else 'UPGRADED_INGEST_STOPPED')
                     check_roles(observed)
-                    if int(observed['source']['next_ns'])>int(journal['initial_source']['next_ns']):break
+                    if (continued and int(observed['source']['next_ns'])>int(journal['initial_source']['next_ns']) or
+                        int(observed['source']['next_ns'])>int(launch_before['source']['next_ns'])):break
                     if time.monotonic()>=until:raise ValueError('UPGRADED_PUBLICATION_NOT_CONFIRMED')
                     progress('WAITING_FOR_FIXED_WINDOW_PUBLICATION',next_ns=observed['source']['next_ns'])
                     time.sleep(5)
                 progress('FIXED_WINDOW_PUBLISHED',next_ns=observed['source']['next_ns'])
+                journal['phase']='SOURCE_CONFIRMED';c.save(journal_path,journal)
                 progress('PREPARING_IP_SEARCH_WHILE_COLLECTING')
                 def index_wait():
                     check_roles(call(c,target,config,NEW_SHA,'upgrade-status'))
@@ -292,7 +318,8 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                     time.sleep(min(3,max(0,until-time.monotonic())))
                 c.verify_pages(journal['new_config'],familiar=True)
                 result.update(status='USERID_PILOT_UPGRADED_AND_COLLECTING',source_after=observed['source'],
-                    source_advanced=True,current_config_changed=True,login_unchanged=True,local_url='http://127.0.0.1:5022/',
+                    source_advanced=int(observed['source']['next_ns'])>int(journal['initial_source']['next_ns']),current_config_changed=True,login_unchanged=True,local_url='http://127.0.0.1:5022/',
+                    publication_observed_this_run=int(observed['source']['next_ns'])>int(launch_before['source']['next_ns']),
                     roles={r:dict(pid=observed['roles'][r]['pid'],running=observed['roles'][r]['running']) for r in ROLES},
                     auto_stop_at_deadline=False)
                 journal['phase']='ONLINE';c.save(journal_path,journal)
