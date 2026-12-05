@@ -3,13 +3,17 @@ on:
   pull_request:
     paths:
       - 'tools/install_userid_web.py'
+      - 'tools/inspect_userid_ingest.py'
       - 'tests/test_web_only_install*'
+      - 'tests/test_ingest_inspection*'
       - '.github/workflows/userid-web-install.yml'
   push:
     branches: [main]
     paths:
       - 'tools/install_userid_web.py'
+      - 'tools/inspect_userid_ingest.py'
       - 'tests/test_web_only_install*'
+      - 'tests/test_ingest_inspection*'
       - '.github/workflows/userid-web-install.yml'
   workflow_dispatch:
 permissions:
@@ -28,7 +32,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-userid-runtime.txt
       - name: Guards, closed snapshots and actual Windows process-only observation
-        run: python -B -m unittest -v tests.test_web_only_install
+        run: python -B -m unittest -v tests.test_web_only_install tests.test_ingest_inspection
   native:
     strategy:
       fail-fast: false
@@ -61,6 +65,6 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-userid-runtime.txt
       - name: Frozen d1ddd6d collectors and ab63412 web, failure undo and crash resume
-        run: python -B -m unittest -v tests.test_web_only_install_pg
+        run: python -B -m unittest -v tests.test_web_only_install_pg tests.test_ingest_inspection_pg
       - name: Preserve the accepted runtime bundle and all Compact bytes
         run: python -B -c "from userid_product.runtime.version import verify; print(verify())"
