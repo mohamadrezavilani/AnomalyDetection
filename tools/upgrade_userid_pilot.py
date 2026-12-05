@@ -239,8 +239,10 @@ def upgrade(config,controller,*,release_root=None,state_root=None,apply=False,ro
                 if set(old['desired'].get('roles',[]))!=set(ROLES):raise ValueError('PILOT_DESIRED_STATE_CHANGED')
                 if old['roles']['ingest']['running'] or any(old['roles'][r]['running'] for r in ('supervisor','history')):
                     raise ValueError('KNOWN_PAUSED_SOURCE_REQUIRED')
-                if not all(old['roles'][r]['running'] for r in ('web','analysis')):raise ValueError('PILOT_WEB_AND_ANALYSIS_REQUIRED')
-                c.verify_pages(body,familiar=False)
+                # Recovery must also work when either old serving role has
+                # exited. Ownership and the paused source are checked below;
+                # the new page readers are qualified before any switch.
+                if old['roles']['web']['running']:c.verify_pages(body,familiar=False)
                 stopped=call(c,old_root,config,OLD_SHA,'stopped-source')
                 job=c.recovery_job(stopped['record'],stopped['checkpoint'],old['config']['runtime']['instance_id'])
                 if not job['fresh'] or job['start_ns']!=old['source']['next_ns']:raise ValueError('FRESH_BLOCKED_INGEST_REQUIRED')
