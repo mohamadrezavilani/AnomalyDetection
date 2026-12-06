@@ -51,6 +51,7 @@ EXPIRY_SELECT = """SELECT r.request_id FROM userid.requests r
 EXPIRY_UPDATE = """UPDATE userid.requests SET state=NULL,lifecycle='SEALED'
     WHERE source_scope=%s AND request_id=ANY(%s) RETURNING request_id"""
 EXPIRY_UPDATE_BATCH = 512
+PERSIST_BATCH = 512
 
 
 class Repository:
@@ -184,6 +185,13 @@ class Repository:
                     previous=previous, changed=changed, now=now)
 
     def _persist(self, source_scope, prepared):
+        # All batches remain inside the caller's publication transaction.
+        # COPY's server deadline also covers its FK/index work; a whole-window
+        # stream can time out even when every individual request is valid.
+        for offset in range(0,len(prepared),PERSIST_BATCH):
+            self._persist_batch(source_scope,prepared[offset:offset+PERSIST_BATCH])
+
+    def _persist_batch(self, source_scope, prepared):
         if not prepared:
             return
         self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS userid_prepared_requests(LIKE userid.requests) ON COMMIT DROP")
