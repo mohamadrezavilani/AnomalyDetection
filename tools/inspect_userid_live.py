@@ -11,6 +11,7 @@ import sys
 import time
 
 PACKAGE='c659b1eab5843f8ca40e5b149ca591ca7f36a20a2c008fce7a0a559fee62c80f'
+PACKAGES={PACKAGE,'09cb740a76b668f5e011192eb1c939f3ce6dded7973c0078214a2ea8563494fe'}
 LOG_BYTES=262144
 
 
@@ -24,6 +25,8 @@ def failure(exc):
 
 def operation(statement):
     q=' '.join((statement or '').lower().split())
+    if q.startswith('copy userid.behavior_changes '):return 'WRITE_CHANGE_HISTORY_BATCH'
+    if q.startswith('copy userid.behavior_history '):return 'WRITE_BEHAVIOR_HISTORY_BATCH'
     if q.startswith('select r.request_id') and "b.body->>'state'<>'pending'" in q:return 'SELECT_EXPIRY_TARGETS'
     if q.startswith('update userid.requests set state=null') and 'request_id=any' in q:return 'SEAL_EXPIRY_BATCH'
     if q.startswith('select r.*,b.body') and 'deadline_ns' in q:return 'READ_REMAINING_EXPIRED_REQUESTS'
@@ -127,7 +130,7 @@ def main(argv=None):
         path=Path(args.config).resolve();body=json.loads(path.read_text(encoding='utf-8-sig'))
         root=Path(body['runtime']['code_root']).resolve();sys.path.insert(0,str(root))
         from userid_product.runtime.version import verify
-        if verify(root)['source_sha256']!=PACKAGE:raise ValueError('PINNED_EXPIRY2_RUNTIME_REQUIRED')
+        if verify(root)['source_sha256'] not in PACKAGES:raise ValueError('PINNED_INGEST_RUNTIME_REQUIRED')
         from userid_product.runtime.config import Settings
         from userid_product.storage import Database
         cfg=Settings.load(path)
