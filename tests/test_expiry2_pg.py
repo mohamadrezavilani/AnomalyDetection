@@ -65,9 +65,14 @@ class LargeExpiryWrites(WebFixture,unittest.TestCase):
                 CASE WHEN i>%s THEN '{}'::json ELSE NULL END,repeat('0',64),repeat('0',64),1,%s,%s,%s+i%%60,
                 CASE WHEN i>%s THEN 'OPEN' ELSE 'SEALED' END FROM generate_series(1,%s) i""",
                 (scope,n-open_rows,T,T,T+FIVE,n-open_rows,n))
-            self.db.conn.execute("""INSERT INTO userid.behaviors SELECT %s,md5(i::text)||md5(('b'||i)::text),
-                json_build_object('state',CASE WHEN i%%10=0 THEN 'PENDING' ELSE 'COMPLETE' END,
-                'payload',repeat(md5(i::text),40)),NULL,%s FROM generate_series(1,%s) i""",(scope,T,n))
+            # Keep fixture loading statements bounded on slower CI disks while
+            # retaining every foreign-key check and the full 600,000-row load.
+            # Runtime/query timeout budgets are not increased for the fixture.
+            for first in range(1,n+1,10000):
+                self.db.conn.execute("""INSERT INTO userid.behaviors SELECT %s,md5(i::text)||md5(('b'||i)::text),
+                    json_build_object('state',CASE WHEN i%%10=0 THEN 'PENDING' ELSE 'COMPLETE' END,
+                    'payload',repeat(md5(i::text),40)),NULL,%s FROM generate_series(%s::integer,%s::integer) i""",
+                    (scope,T,first,min(first+9999,n)))
         for table in ('requests','behaviors'):self.db.conn.execute('ANALYZE userid.'+table)
         args=(scopes[0],T+2*FIVE,limit,scopes[0])
         selected=self.db.conn.execute(module.EXPIRY_DUE+"SELECT r.request_id FROM userid.requests r WHERE r.source_scope=%s AND r.ctid=ANY(ARRAY(SELECT row_tid FROM due))",args).fetchall()
