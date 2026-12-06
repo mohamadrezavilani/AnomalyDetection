@@ -1,0 +1,69 @@
+name: UserID bounded expiry writes
+on:
+  pull_request:
+    paths:
+      - 'userid_product/storage/repository.py'
+      - 'tools/upgrade_userid_ingest.py'
+      - 'tools/inspect_userid_expiry.py'
+      - 'tests/test_expiry2_pg.py'
+      - 'tests/test_ingest_expiry2_upgrade*'
+      - 'tests/test_expiry_target_profile.py'
+      - '.github/workflows/userid-expiry2.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'userid_product/storage/repository.py'
+      - 'tools/upgrade_userid_ingest.py'
+      - 'tools/inspect_userid_expiry.py'
+      - 'tests/test_expiry2_pg.py'
+      - 'tests/test_ingest_expiry2_upgrade*'
+      - 'tests/test_expiry_target_profile.py'
+      - '.github/workflows/userid-expiry2.yml'
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest -v tests.test_ingest_expiry2_upgrade tests.test_expiry_target_profile
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_DB: p24_userid_test_expiry2
+          POSTGRES_USER: p24_userid_test_owner
+          POSTGRES_PASSWORD: synthetic-expiry-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_expiry2 user=p24_userid_test_owner password=synthetic-expiry-ci-only'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-userid-runtime.txt
+      - run: python -B -m unittest -v tests.test_expiry2_pg tests.test_expiry_lookup_pg tests.test_ingest_expiry2_upgrade_pg
+      - run: python -B -c "from userid_product.runtime.version import verify; print(verify())"
