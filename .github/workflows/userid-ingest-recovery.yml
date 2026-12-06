@@ -1,0 +1,62 @@
+name: UserID bounded ingest recovery
+on:
+  pull_request:
+    paths:
+      - 'tools/recover_userid_ingest.py'
+      - 'tests/test_ingest_recovery_episode*'
+      - '.github/workflows/userid-ingest-recovery.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/recover_userid_ingest.py'
+      - 'tests/test_ingest_recovery_episode*'
+      - '.github/workflows/userid-ingest-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest -v tests.test_ingest_recovery_episode
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_DB: p24_userid_test_ingest_recovery
+          POSTGRES_USER: p24_userid_test_owner
+          POSTGRES_PASSWORD: synthetic-ingest-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_ingest_recovery user=p24_userid_test_owner password=synthetic-ingest-ci-only'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-userid-runtime.txt
+      - run: python -B -m unittest -v tests.test_ingest_recovery_episode_pg
+      - name: Verify the unchanged runtime and Compact package
+        run: python -B -c "from userid_product.runtime.version import verify; print(verify())"
