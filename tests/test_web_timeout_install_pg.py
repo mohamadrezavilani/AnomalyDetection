@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,9 @@ class WebTimeoutInstall(PostgreSQLIngestInspection):
         ref=os.environ.get('P24_WEB15_OLD_REF','3da4822c4ad07c48b381a078cb30e32c707e0981')
         raw=subprocess.check_output(['git','-C',str(CODE),'archive','--format=zip',ref])
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:archive.extractall(self.old)
+        manifest=json.loads((self.old/'userid_product/runtime/MANIFEST.json').read_text())
+        self.old_sha=hashlib.sha256(json.dumps(manifest['files_sha256'],sort_keys=True).encode()).hexdigest()
+        self.assertIn(self.old_sha,tool.BASE_SHAS)
         self.cfg=configuration(self.folder/'private',self.connection,scope=self.scope,roles=['web'])
         body=json.loads(self.cfg.path.read_text());body['runtime']['code_root']=str(self.old);self.cfg.path.write_text(json.dumps(body))
         self.helper=CODE/'tools/recover_userid_ingest.py';self.controller=CODE/'tools/install_userid_web.py'
@@ -30,12 +34,12 @@ class WebTimeoutInstall(PostgreSQLIngestInspection):
         p=patch.object(tool,'RELEASE',self.ref);p.start();self.addCleanup(p.stop)
         _,self.c=tool.load(self.helper,self.controller);self.baseline=dict(helper=str(self.helper),controller=str(self.controller))
         self.new=self.folder/'new';self.state=self.folder/'state'
-        self.c.rpc(self.old,self.cfg.path,tool.OLD_SHA,'init-web',baseline=self.baseline)
-        self.c.rpc(self.old,self.cfg.path,tool.OLD_SHA,'start-web',baseline=self.baseline)
+        self.c.rpc(self.old,self.cfg.path,self.old_sha,'init-web',baseline=self.baseline)
+        self.c.rpc(self.old,self.cfg.path,self.old_sha,'start-web',baseline=self.baseline)
         self.addCleanup(self.stop)
 
     def stop(self):
-        for root,config,sha in ((self.new,self.state/'private/deployment.json',tool.NEW_SHA),(self.old,self.cfg.path,tool.OLD_SHA)):
+        for root,config,sha in ((self.new,self.state/'private/deployment.json',tool.NEW_SHA),(self.old,self.cfg.path,self.old_sha)):
             if config.exists():
                 try:self.c.rpc(root,config,sha,'stop-web',baseline=self.baseline)
                 except Exception:pass
@@ -65,6 +69,13 @@ print(json.dumps(out))
         run=subprocess.run([sys.executable,'-B','-c',code,result['active_web_config']],cwd=self.new,capture_output=True,text=True,timeout=20)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr);timing=json.loads(run.stdout)
         self.assertEqual(timing['old']['status'],'TIMEOUT');self.assertEqual(timing['new']['status'],'READ_OK');self.assertGreater(timing['new']['seconds'],3)
+        self.assertEqual(before,self.evidence())
+        env=dict(os.environ,P24_OLD_CASES_REPO=str(CODE),P24_OLD_CASES_REF=os.environ.get('P24_WEB15_PRIOR_REF','5330ccc4d46ac12cbb48a71d6dfb08b4af7b52cf'))
+        check=subprocess.run([sys.executable,'-B','-m','unittest','-v',
+            'tests.test_userid_viewer_launch_pg.CaseInspection.test_group_query_reads_eligibility_once_on_five_thousand_relational_cases'],
+            cwd=self.new,env=env,capture_output=True,text=True,timeout=90)
+        self.assertEqual(check.returncode,0,check.stdout+check.stderr)
+        self.assertIn('"read_equivalence": true',check.stdout)
         self.assertEqual(before,self.evidence())
         repeated=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state)
         self.assertEqual(repeated['status'],'USERID_WEB_TIMEOUT_15000_ALREADY_ACTIVE',repeated)
