@@ -56,12 +56,19 @@ try:
     helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
     from userid_product.runtime import workers
     original=workers.error_code
-    def observed(exc):
+    original_retry=workers.retryable_source_failure
+    def report(exc):
         try:
             print(json.dumps(dict(status='INGEST_DIAGNOSTIC_EXCEPTION',recovery_id=os.environ['P24_INGEST_OBSERVER_ID'],details=helper.exception_details(exc))),flush=True)
         except Exception:pass
+    def observed(exc):
+        report(exc)
         return original(exc)
+    def retryable(exc):
+        report(exc)
+        return original_retry(exc)
     workers.error_code=observed
+    workers.retryable_source_failure=retryable
     print(json.dumps(dict(status='INGEST_DIAGNOSTIC_READY',recovery_id=os.environ['P24_INGEST_OBSERVER_ID'])),flush=True)
 except BaseException as exc:
     print(json.dumps(dict(status='INGEST_DIAGNOSTIC_START_FAILED',recovery_id=os.environ.get('P24_INGEST_OBSERVER_ID'),error_type=type(exc).__name__)),flush=True)
@@ -208,7 +215,9 @@ def recover(config,controller,*,apply=False,timeout=None):
         if not current['running'] and (time.monotonic()-began>3 or child.poll() is not None and child.returncode!=0):
             with c.file_lock(cfg.data/'control.lock'):
                 require_no_source(cfg,c.process_rows());failed,pending=c.stopped_ingest(cfg)
-            result.update(status='INGEST_RECOVERY_FAILED',failure=dict(code=failed.get('failure')),
+            matches=failed.get('token')==token
+            result.update(status='INGEST_RECOVERY_FAILED',failure_record_matches_attempt=matches,
+                          failure=dict(code=failed.get('failure') if matches else 'INGEST_EXITED_BEFORE_NEW_ROLE_RECORD'),
                           job_after=(pending.get('jobs') or [None])[0])
             break
         if time.monotonic()>=deadline:break
