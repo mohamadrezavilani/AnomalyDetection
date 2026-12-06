@@ -263,16 +263,20 @@ class NativeWeb(WebFixture,unittest.TestCase):
         with gateway.session() as reader:
             self.assertEqual(reader.one("SHOW transaction_read_only")["transaction_read_only"],"on")
         from contextlib import contextmanager
+        from dataclasses import replace
+        from userid_product.web.repository import Gateway
+        limited=replace(self.config,read_budget_ms=100)
+        gateway=Gateway(limited,self.connection,gateway.cursors)
         class Slow:
             @contextmanager
             def session(inner):
                 with gateway.session() as reader:
-                    reader.execute("SELECT pg_sleep(4)");yield reader
+                    reader.execute("SELECT pg_sleep(0.2)");yield reader
         self.app.extensions["userid_gateway"]=Slow()
         # Route closure uses its originally supplied gateway: inject a separate app.
         from userid_product.web import create_app
         from .userid_web_fixtures import SECRET
-        app=create_app(self.config,self.connection,secret_key=SECRET,gateway=Slow())
+        app=create_app(limited,self.connection,secret_key=SECRET,gateway=Slow())
         r=app.test_client().get("/api/v1/status");self.assertEqual(r.status_code,503)
         self.assertEqual(r.get_json()["data"]["code"],"READ_TIMEOUT");validate_reply(r.get_json())
 

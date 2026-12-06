@@ -22,6 +22,13 @@ MEMBERS = """FROM userid.case_findings m JOIN userid.findings f USING(source_sco
  AND v.finding_key=f.finding_key AND v.finding_revision=f.revision ORDER BY feedback_id DESC LIMIT 1) v ON true
  WHERE m.source_scope=c.source_scope AND m.case_key=c.case_key AND f.is_current
  AND f.body->>'status'='ANOMALY' AND v.verdict IS DISTINCT FROM 'DISMISSED'"""
+# Finding bodies are JSON text. Extract these scalar fields in one function
+# scan instead of repeatedly parsing the entire evidence body per expression.
+METADATA_MEMBERS = MEMBERS.replace(' LEFT JOIN LATERAL',
+    ' JOIN LATERAL json_to_record(f.body) AS fm(service_key text,method text,dimension text,status text) ON true\n LEFT JOIN LATERAL',1).replace("f.body->>'status'",'fm.status')
+METADATA_SERVICE = SERVICE
+for _field in ('service_key','method','dimension'):
+    METADATA_SERVICE=METADATA_SERVICE.replace("f.body->>'"+_field+"'",'fm.'+_field)
 FRESH = """w.dirty_version=w.acked_version AND a.source_window_revision=w.revision
  AND a.model_version=%s AND c.model_version=%s AND a.summary_version=%s"""
 PREVIEW = ('method','observed','threshold','reason_code','service_key','dimension','details')
@@ -83,11 +90,11 @@ class CaseBrowser:
         candidates="""WITH candidates AS MATERIALIZED(SELECT c.source_scope,c.case_key,c.window_ns,c.actor_key
             FROM userid.case_index c """+CASE_JOINS+" WHERE c.source_scope=%s AND c.window_ns>=%s AND c.window_ns<%s AND "+' AND '.join(where)+') '
         if view=='services':
-            service_clause=' AND '+SERVICE+'=%s' if filters.service else ''
+            service_clause=' AND '+METADATA_SERVICE+'=%s' if filters.service else ''
             if filters.service:params.append(filters.service)
             # This lateral already proves eligibility; do not repeat EXISTS
             # over the same findings and revision-pinned feedback for each case.
-            membership='SELECT c.case_key,c.window_ns,s.service AS group_key FROM candidates c JOIN LATERAL(SELECT DISTINCT '+SERVICE+' AS service '+MEMBERS+service_clause+') s ON s.service IS NOT NULL'
+            membership='SELECT c.case_key,c.window_ns,s.service AS group_key FROM candidates c JOIN LATERAL(SELECT DISTINCT '+METADATA_SERVICE+' AS service '+METADATA_MEMBERS+service_clause+') s ON s.service IS NOT NULL'
         else:
             group='c.actor_key' if view=='users' else 'c.case_key'
             membership='SELECT c.case_key,c.window_ns,'+group+' AS group_key FROM candidates c WHERE '+eligible(bool(filters.service))

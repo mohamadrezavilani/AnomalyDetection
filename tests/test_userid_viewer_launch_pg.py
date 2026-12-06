@@ -42,8 +42,9 @@ class CaseInspection(WebFixture,unittest.TestCase):
             FROM generate_series(1,5000) i""",(self.scope,self.at,Json(f)))
         self.db.conn.execute("""INSERT INTO userid.case_findings SELECT %s,md5('case'||i)||md5('case-key'||i),
             md5('finding'||i)||md5('finding-key'||i) FROM generate_series(1,5000) i""",(self.scope,))
-        old_ref=os.environ.get('P24_OLD_CASES_REF','e5c7d9519896cd56ecbaeca69a66e785de72cf7a')
-        source=subprocess.check_output(['git','show',old_ref+':userid_product/web/case_browser.py'],text=True)
+        self.db.conn.execute("UPDATE userid.findings SET body=jsonb_set(body::jsonb,'{details}',COALESCE(body::jsonb->'details','{}'::jsonb)||jsonb_build_object('synthetic_payload',repeat('x',32768)))::json WHERE source_scope=%s",(self.scope,))
+        old_ref=os.environ.get('P24_OLD_CASES_REF','5330ccc4d46ac12cbb48a71d6dfb08b4af7b52cf')
+        source=subprocess.check_output(['git','-C',os.environ.get('P24_OLD_CASES_REPO','.'),'show',old_ref+':userid_product/web/case_browser.py'],text=True)
         method=next(n for c in ast.parse(source).body if isinstance(c,ast.ClassDef) for n in c.body if isinstance(n,ast.FunctionDef) and n.name=='case_browser')
         namespace=dict(module.__dict__);exec(compile(ast.Module(body=[method],type_ignores=[]),'frozen-e5-cases','exec'),namespace)
         old=namespace['case_browser'];q=filters({'date':DATE,'state':'ALL'},self.scope);report={}
