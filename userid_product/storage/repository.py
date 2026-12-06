@@ -39,6 +39,19 @@ EXPIRY_REMAINING = """SELECT r.*,b.body FROM userid.requests r
     WHERE r.source_scope=%s AND r.lifecycle='OPEN' AND r.deadline_ns<=%s
     ORDER BY r.deadline_ns,r.request_id LIMIT %s"""
 
+# Select the identical priority/order before mutating any requests. The body
+# predicate is inside the lookup so a partial covering index can satisfy it
+# without reading/decompressing the JSON behavior for every due request.
+EXPIRY_SELECT = """SELECT r.request_id FROM userid.requests r
+    JOIN LATERAL(SELECT 1 FROM userid.behaviors b
+        WHERE b.source_scope=r.source_scope AND b.behavior_key=r.behavior_key
+        AND b.body->>'state'<>'PENDING' OFFSET 0) b ON true
+    WHERE r.source_scope=%s AND r.lifecycle='OPEN' AND r.deadline_ns<=%s
+    ORDER BY r.deadline_ns,r.request_id LIMIT %s"""
+EXPIRY_UPDATE = """UPDATE userid.requests SET state=NULL,lifecycle='SEALED'
+    WHERE source_scope=%s AND request_id=ANY(%s) RETURNING request_id"""
+EXPIRY_UPDATE_BATCH = 512
+
 
 class Repository:
     def __init__(self, database, *, limits=StorageLimits()):
@@ -211,8 +224,14 @@ class Repository:
                 copier.write_row(row)
 
     def _expire(self, source_scope, watermark, now):
-        sealed = self.conn.execute(EXPIRY_SEAL,
-            (source_scope,watermark,self.limits.expiry_batch,source_scope)).fetchall()
+        targets = self.conn.execute(EXPIRY_SELECT,
+            (source_scope,watermark,self.limits.expiry_batch)).fetchall()
+        sealed = []
+        for offset in range(0,len(targets),EXPIRY_UPDATE_BATCH):
+            keys=[row['request_id'] for row in targets[offset:offset+EXPIRY_UPDATE_BATCH]]
+            updated=self.conn.execute(EXPIRY_UPDATE,(source_scope,keys)).fetchall()
+            if len(updated)!=len(keys):raise StorageError('EXPIRY_TARGET_CHANGED')
+            sealed.extend(updated)
         budget = max(0,self.limits.expiry_batch-len(sealed))
         rows = self.conn.execute(EXPIRY_REMAINING,
             (source_scope,watermark,budget)).fetchall()
