@@ -66,6 +66,7 @@ def create_app(config,connection,*,secret_key,gateway=None):
     @app.after_request
     def headers(response):
         response.headers["Cache-Control"]="no-store"
+        response.headers["X-P24-Read-Budget-Ms"]=str(config.read_budget_ms)
         response.headers["X-Content-Type-Options"]="nosniff"
         return response
 
