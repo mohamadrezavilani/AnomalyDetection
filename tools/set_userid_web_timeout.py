@@ -10,9 +10,11 @@ import time
 from urllib.request import build_opener,ProxyHandler,Request
 from urllib.error import HTTPError
 
-RELEASE='5330ccc4d46ac12cbb48a71d6dfb08b4af7b52cf'
+RELEASE='97b21b09693376737bcfa2310e5b3ee98dc642d3'
 OLD_SHA='4ba247ac31b70a96d58574098d30698da4987703b90198dc65f017f731227e38'
-NEW_SHA='5ae520bbfead2cd0cda0f4f917720ed263d3c69b93a4caded39c5a31e11931c9'
+PREVIOUS_SHA='5ae520bbfead2cd0cda0f4f917720ed263d3c69b93a4caded39c5a31e11931c9'
+NEW_SHA='c889580486c52936428182fbbaf938064eab2adcf09c480353cd837d3bc4f35c'
+BASE_SHAS=(OLD_SHA,PREVIOUS_SHA)
 HELPER_SHA='74852e281b5f6c436002fb40f97db289be91c96f7b7006aaec866fd879a13693'
 SCRIPT=Path(__file__).resolve()
 
@@ -60,7 +62,7 @@ def http(config,path):
 
 
 def control(envelope,c):
-    if envelope['sha'] not in (OLD_SHA,NEW_SHA):raise ValueError('PINNED_WEB_RUNTIME_REQUIRED')
+    if envelope['sha'] not in (*BASE_SHAS,NEW_SHA):raise ValueError('PINNED_WEB_RUNTIME_REQUIRED')
     if envelope['action'] not in ('package','inspect','init-web','start-web','stop-web'):
         raise ValueError('WEB_ONLY_ACTION_REQUIRED')
     if envelope['action']!='package':
@@ -73,10 +75,12 @@ def install(helper,controller,*,apply=False,release=None,state=None):
     h,c=load(helper,controller);old_config,body=discover(c);old_root=Path(body['runtime']['code_root'])
     baseline=dict(helper=str(Path(helper).resolve()),controller=str(Path(controller).resolve()))
     def call(root,config,sha,action):return c.rpc(root,config,sha,action,baseline=baseline)
-    try:old=call(old_root,old_config,OLD_SHA,'inspect');old_sha=OLD_SHA
-    except c.ControllerFailure as exc:
-        if exc.details.get('code')!='PINNED_RUNTIME_REQUIRED':raise
-        old=call(old_root,old_config,NEW_SHA,'inspect');old_sha=NEW_SHA
+    old=None
+    for old_sha in (*BASE_SHAS,NEW_SHA):
+        try:old=call(old_root,old_config,old_sha,'inspect');break
+        except c.ControllerFailure as exc:
+            if exc.details.get('code')!='PINNED_RUNTIME_REQUIRED':raise
+    if old is None:raise ValueError('KNOWN_VIEWER_RUNTIME_REQUIRED')
     if old_sha==NEW_SHA:
         health=http(body,'/healthz')
         if health['http_status']!=200 or health['read_budget_ms']!=15000:raise ValueError('ACTIVE_PAGE_BUDGET_NOT_VERIFIED')
@@ -86,6 +90,7 @@ def install(helper,controller,*,apply=False,release=None,state=None):
     config=state/'private/deployment.json';report=state/'Result.json'
     result=dict(status='USERID_WEB_TIMEOUT_PLAN',page_budget_ms=15000,release_commit=RELEASE,active_web_config=str(config),
         report=str(report),processing_stop_requested=False,source_attempts_changed=False,data_reset=False,legacy_site_changed=False)
+    result['source_before']=old['source']
     if not apply:return result
     state.mkdir(parents=True,exist_ok=True);(state/'private').mkdir(exist_ok=True,mode=0o700)
     prior=processing(c.process_rows());switched=False
@@ -99,7 +104,7 @@ def install(helper,controller,*,apply=False,release=None,state=None):
             c.save(config,changed)
             if not (state/'private/before.local.json').exists():c.save(state/'private/before.local.json',old)
             call(root,config,NEW_SHA,'init-web')
-            switched=True;call(old_root,old_config,OLD_SHA,'stop-web');started=call(root,config,NEW_SHA,'start-web')
+            switched=True;call(old_root,old_config,old_sha,'stop-web');started=call(root,config,NEW_SHA,'start-web')
             health=http(changed,'/healthz')
             if health['http_status']!=200 or health['read_budget_ms']!=15000:raise ValueError('ACTIVE_PAGE_BUDGET_NOT_VERIFIED')
             result.update(status='USERID_WEB_TIMEOUT_15000_ACTIVE',web_pid=started['pid'],health=health,pages={})
@@ -109,11 +114,12 @@ def install(helper,controller,*,apply=False,release=None,state=None):
                 except Exception as exc:result['pages'][path]=dict(failure=c.failure(exc))
             result['processing_pids_preserved']=processing(c.process_rows())==prior
             result['original_web_configuration_unchanged']=c.read(old_config)==body
+            result['source_after']=call(root,config,NEW_SHA,'inspect')['source']
         except Exception as exc:
             result.update(status='USERID_WEB_TIMEOUT_NOT_COMPLETE',failure=c.failure(exc))
             if switched:
                 try:
-                    call(root,config,NEW_SHA,'stop-web');call(old_root,old_config,OLD_SHA,'start-web')
+                    call(root,config,NEW_SHA,'stop-web');call(old_root,old_config,old_sha,'start-web')
                     result['previous_web_restored']=True
                 except Exception as recovery:result['rollback_failure']=c.failure(recovery)
         c.save(report,result)
