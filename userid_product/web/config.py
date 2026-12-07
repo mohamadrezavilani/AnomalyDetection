@@ -13,7 +13,7 @@ class WebConfig:
     reviewer: str="operator"
     model_version: str=MODEL_VERSION
     summary_version: str=SUMMARY_VERSION
-    read_budget_ms: int=15000
+    read_budget_ms: int=60000
     page_size: int=25
     finding_page_size: int=24
     witness_page_size: int=8

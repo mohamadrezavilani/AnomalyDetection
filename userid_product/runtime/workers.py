@@ -179,7 +179,7 @@ def work(lease):
 def serve_app(app, host, port, stop, *, ready=lambda: None):
     from waitress import create_server, wasyncore
     server = create_server(app, host=host, port=port, threads=4, connection_limit=64,
-                           channel_timeout=30, cleanup_interval=5, asyncore_loop_timeout=.2,
+                           channel_timeout=120, cleanup_interval=5, asyncore_loop_timeout=.2,
                            max_request_body_size=16384, outbuf_high_watermark=1_048_576)
     def close():
         stop.wait()

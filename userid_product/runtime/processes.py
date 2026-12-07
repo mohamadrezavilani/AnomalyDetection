@@ -66,7 +66,9 @@ class Lease:
         self.mutex = threading.RLock()
         secrets = cfg.secrets()
         self.db = Database(secrets["database"], expected_database=cfg.runtime["database_name"],
-                           instance_id=cfg.instance, read_only=False, statement_ms=3000, lock_ms=500)
+                           instance_id=cfg.instance, read_only=False,
+                           statement_ms=10000 if role=='web' else 3000,
+                           lock_ms=5000 if role=='web' else 500)
         key = lock_key("userid:runtime:" + cfg.instance + ":" + cfg.scope + ":" + role)
         if not self.db.conn.execute("SELECT pg_try_advisory_lock(%s) AS held", (key,)).fetchone()["held"]:
             self.db.close()

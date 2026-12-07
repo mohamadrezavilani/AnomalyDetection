@@ -48,7 +48,7 @@ class Gateway:
     @contextmanager
     def session(self,*,write=False):
         db=Database(self.connection,expected_database=self.config.database,instance_id=self.config.instance_id,
-            read_only=not write,connect_timeout=2,statement_ms=self.config.read_budget_ms,lock_ms=150)
+            read_only=not write,connect_timeout=10,statement_ms=self.config.read_budget_ms,lock_ms=10000)
         try:
             if write:
                 yield Reader(db,self.config,self.cursors)
