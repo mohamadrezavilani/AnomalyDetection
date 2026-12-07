@@ -44,31 +44,33 @@ class WebTimeoutInstall(PostgreSQLIngestInspection):
                 try:self.c.rpc(root,config,sha,'stop-web',baseline=self.baseline)
                 except Exception:pass
 
-    def test_web_only_switch_and_real_reads_longer_than_three_seconds(self):
+    def test_web_only_switch_and_real_reads_longer_than_fifteen_seconds(self):
         original=self.cfg.path.read_bytes();before=self.evidence()
-        result=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state)
-        self.assertEqual(result['status'],'USERID_WEB_TIMEOUT_15000_ACTIVE',result)
-        self.assertEqual(result['health']['read_budget_ms'],15000)
+        result=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state,check_path='/cases?view=services&days=3&state=ALL')
+        self.assertEqual(result['status'],'USERID_WEB_TIMEOUT_60000_ACTIVE',result)
+        self.assertEqual(result['health']['read_budget_ms'],60000)
+        self.assertEqual(result['requested_page']['http_status'],200)
+        self.assertEqual(result['requested_page']['read_budget_ms'],60000)
         self.assertTrue(result['processing_pids_preserved']);self.assertEqual(original,self.cfg.path.read_bytes())
-        self.assertTrue(all(v['http_status']==200 and v['read_budget_ms']==15000 for v in result['pages'].values()),result)
+        self.assertTrue(all(v['http_status']==200 and v['read_budget_ms']==60000 for v in result['pages'].values()),result)
         code="""import json,sys,time
 from userid_product.runtime.config import Settings
 from userid_product.web import create_app
 from userid_product.web.config import WebConfig
 from psycopg.errors import QueryCanceled
 cfg=Settings.load(sys.argv[1]);private=cfg.secrets();out={}
-for name,budget in [('old',3000),('new',15000)]:
+for name,budget in [('old',15000),('new',60000)]:
  app=create_app(WebConfig(cfg.runtime['database_name'],cfg.instance,cfg.scope,read_budget_ms=budget),private['database'],secret_key=private['web_secret'])
  began=time.monotonic()
  try:
-  with app.extensions['userid_gateway'].session() as reader:reader.one('SELECT pg_sleep(3.2)')
+  with app.extensions['userid_gateway'].session() as reader:reader.one('SELECT pg_sleep(15.2)')
   out[name]={'status':'READ_OK','seconds':time.monotonic()-began}
  except QueryCanceled:out[name]={'status':'TIMEOUT','seconds':time.monotonic()-began}
 print(json.dumps(out))
 """
-        run=subprocess.run([sys.executable,'-B','-c',code,result['active_web_config']],cwd=self.new,capture_output=True,text=True,timeout=20)
+        run=subprocess.run([sys.executable,'-B','-c',code,result['active_web_config']],cwd=self.new,capture_output=True,text=True,timeout=45)
         self.assertEqual(run.returncode,0,run.stdout+run.stderr);timing=json.loads(run.stdout)
-        self.assertEqual(timing['old']['status'],'TIMEOUT');self.assertEqual(timing['new']['status'],'READ_OK');self.assertGreater(timing['new']['seconds'],3)
+        self.assertEqual(timing['old']['status'],'TIMEOUT');self.assertEqual(timing['new']['status'],'READ_OK');self.assertGreater(timing['new']['seconds'],15)
         self.assertEqual(before,self.evidence())
         env=dict(os.environ,P24_OLD_CASES_REPO=str(CODE),P24_OLD_CASES_REF=os.environ.get('P24_WEB15_PRIOR_REF','5330ccc4d46ac12cbb48a71d6dfb08b4af7b52cf'))
         check=subprocess.run([sys.executable,'-B','-m','unittest','-v',
@@ -78,12 +80,12 @@ print(json.dumps(out))
         self.assertIn('"read_equivalence": true',check.stdout)
         self.assertEqual(before,self.evidence())
         repeated=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state)
-        self.assertEqual(repeated['status'],'USERID_WEB_TIMEOUT_15000_ALREADY_ACTIVE',repeated)
+        self.assertEqual(repeated['status'],'USERID_WEB_TIMEOUT_60000_ALREADY_ACTIVE',repeated)
 
     def test_failed_health_check_restores_the_original_web(self):
         original=self.cfg.path.read_bytes()
         with patch.object(tool,'http',side_effect=OSError('synthetic unavailable health')):
-            result=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state)
+            result=tool.install(self.helper,self.controller,apply=True,release=self.new,state=self.state,check_path='/cases?view=services&days=3&state=ALL')
         self.assertEqual(result['status'],'USERID_WEB_TIMEOUT_NOT_COMPLETE',result)
         self.assertTrue(result['previous_web_restored'],result);self.assertEqual(original,self.cfg.path.read_bytes())
         self.assertEqual(tool.http(json.loads(original),'/healthz')['http_status'],200)
