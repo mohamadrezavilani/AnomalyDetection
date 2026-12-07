@@ -48,7 +48,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      P24_WEB15_OLD_REF: '5330ccc4d46ac12cbb48a71d6dfb08b4af7b52cf'
+      P24_WEB15_OLD_REF: '97b21b09693376737bcfa2310e5b3ee98dc642d3'
       P24_USERID_TEST_DSN: 'host=127.0.0.1 port=5432 dbname=p24_userid_test_web15 user=p24_userid_test_owner password=synthetic-web15-ci-only'
     steps:
       - uses: actions/checkout@v4
@@ -60,5 +60,5 @@ jobs:
       - run: python -m pip install -r requirements-userid-runtime.txt
       - run: >-
           python -B -m unittest -v
-          tests.test_web_timeout_install_pg.WebTimeoutInstall.test_web_only_switch_and_real_reads_longer_than_three_seconds
+          tests.test_web_timeout_install_pg.WebTimeoutInstall.test_web_only_switch_and_real_reads_longer_than_fifteen_seconds
           tests.test_web_timeout_install_pg.WebTimeoutInstall.test_failed_health_check_restores_the_original_web
